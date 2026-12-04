@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f3">
+  <title>手势识别测试 | 智能分拣管理</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+  <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
+</head>
+<body data-page="gesture-test">
+  <div class="app-shell">
+    {% set sidebar_label = "手势测试" %}
+    {% include "_sidebar.html" %}
+    <main class="main-content">
+      <header class="page-header">
+        <div><p class="eyebrow">视觉交互 / 本机摄像头</p><h1>静态手势测试</h1></div>
+        <span class="source-badge">测试模式 · 不控制机械臂</span>
+      </header>
+      <div class="gesture-test-grid">
+        <section class="gesture-camera-card" aria-labelledby="gesture-camera-title">
+          <div class="section-heading"><div><h2 id="gesture-camera-title">电脑摄像头</h2><p class="muted">仅发送当前 JPEG 帧进行识别，不保存图像</p></div><span id="gesture-camera-state" class="source-badge">准备开启</span></div>
+          <div class="gesture-camera-frame">
+            <video id="gesture-camera" autoplay muted playsinline aria-label="电脑手势测试摄像头"></video>
+            <div id="gesture-camera-placeholder" class="gesture-camera-placeholder" hidden>摄像头未开启</div>
+          </div>
+          <div class="gesture-camera-actions">
+            <button id="gesture-camera-start" class="button button-primary" type="button">开启摄像头</button>
+            <button id="gesture-camera-stop" class="button button-outline" type="button" disabled>停止测试</button>
+          </div>
+          <p id="gesture-test-error" class="error-message" role="alert" hidden></p>
+        </section>
+        <section class="gesture-result-card" aria-labelledby="gesture-result-title">
+          <div class="section-heading"><div><h2 id="gesture-result-title">识别结果</h2><p class="muted">需连续识别稳定后显示映射</p></div><span class="source-badge">静态手势</span></div>
+          <div class="gesture-result-body" aria-live="polite">
+            <span class="gesture-result-label">当前手势</span>
+            <strong id="gesture-result-name">等待摄像头</strong>
+            <span id="gesture-result-confidence" class="muted">—</span>
+            <span class="gesture-result-label">配置映射</span>
+            <strong id="gesture-result-intent">—</strong>
+            <span id="gesture-result-safety" class="gesture-safety-note">仅显示识别与映射，不执行启动、确认或任务命令。</span>
+          </div>
+          <div class="gesture-map-list" aria-label="手势映射">
+            <div><span>👍 拇指向上</span><strong>上一功能</strong></div>
+            <div><span>👎 拇指向下</span><strong>下一功能</strong></div>
+            <div><span>🖐 五指张开</span><strong>确认</strong></div>
+            <div><span>✊ 握拳</span><strong>启动</strong></div>
+          </div>
+          <p class="muted gesture-model-note">未达到置信度阈值、无人手或画面中出现多只手时显示“未识别”。手掌对应的确认和握拳对应的启动当前仅用于测试反馈。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

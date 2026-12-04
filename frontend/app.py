@@ -22,6 +22,7 @@ NAVIGATION = (
     ("expression_page", "☺", "表情互动", ("operator",), False),
     ("users_page", "⚙", "账号管理", ("manager",), False),
     ("maintain_page", "⚒", "设备维护", ("maintainer",), False),
+    ("gesture_test_page", "✋", "手势测试", ROLES, True),
 )
 PAGE_ACCESS = {endpoint: (roles, public) for endpoint, _, _, roles, public in NAVIGATION}
 API_HEADERS = ("Accept", "Authorization", "Content-Type", "Cookie", "Origin", "X-Frame-Id", "X-Session-ID")
@@ -160,6 +161,11 @@ def create_app(backend_request=None, *, backend_url=None):
     @page_access
     def expression_page():
         return render_template("expression.html")
+
+    @app.get('/gesture-test')
+    @page_access
+    def gesture_test_page():
+        return render_template('gesture_test.html')
 
     @app.route("/api/<path:api_path>", methods=["GET", "POST", "DELETE"])
     def forward_api(api_path):

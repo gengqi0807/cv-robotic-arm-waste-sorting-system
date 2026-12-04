@@ -247,6 +247,21 @@ tbody tr:hover { background: #f9fbf9; }
 .camera-section:has(#camera-source.live) .live-dot { background: #66d29f; }
 .camera-scene, .camera-placeholder, #camera-image { width: 100%; aspect-ratio: 4 / 3; max-height: min(520px, 68vh); }
 .camera-placeholder { display: grid; place-items: center; color: #b5c9c0; font-size: 13px; background: #182e27; }
+.gesture-test-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(300px, .85fr); gap: 16px; align-items: start; }
+.gesture-camera-card, .gesture-result-card { min-width: 0; border: 1px solid var(--line); background: #fff; box-shadow: var(--shadow); }
+.gesture-camera-frame { position: relative; margin: 0 16px; overflow: hidden; background: #162a24; }
+.gesture-camera-frame video, .gesture-camera-placeholder { display: block; width: 100%; aspect-ratio: 4 / 3; max-height: min(520px, 68vh); object-fit: contain; }
+.gesture-camera-placeholder { display: grid; place-items: center; color: #b5c9c0; font-size: 13px; }
+.gesture-camera-actions { display: flex; gap: 8px; padding: 0 16px 16px; }
+.gesture-test-error { margin: 0 16px 16px; }
+.gesture-result-body { display: grid; justify-items: start; gap: 10px; margin: 16px; padding: 20px; border: 1px solid var(--line); background: #f8faf8; }
+.gesture-result-label { color: var(--muted); font-size: 11px; }
+.gesture-result-body strong { font-size: 22px; }
+.gesture-safety-note, .gesture-model-note { color: var(--muted); font-size: 11px; line-height: 1.65; }
+.gesture-map-list { display: grid; gap: 0; margin: 0 16px; border: 1px solid var(--line); }
+.gesture-map-list > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.gesture-map-list > div:last-child { border-bottom: 0; }
+.gesture-model-note { margin: 14px 16px 18px; }
 .camera-scene { position: relative; overflow: hidden; background: linear-gradient(160deg, #335144 0 26%, #a7a18c 26.3% 100%); }
 .scene-backline { position: absolute; inset: 25% 0 auto; height: 2px; background: rgb(25 45 36 / 44%); }
 .scene-grid { position: absolute; inset: 27% -5% -20%; transform: perspective(300px) rotateX(19deg); transform-origin: top; opacity: .28; background-image: linear-gradient(#465849 1px, transparent 1px), linear-gradient(90deg, #465849 1px, transparent 1px); background-size: 36px 36px; }
@@ -266,6 +281,7 @@ tbody tr:hover { background: #f9fbf9; }
 
 @media (max-width: 950px) {
   .workbench-grid { grid-template-columns: minmax(0, 1fr); }
+  .gesture-test-grid { grid-template-columns: minmax(0, 1fr); }
   .camera-section { position: static; }
   .monitor-connection { grid-template-columns: minmax(0, 1fr) auto; }
   #monitor-ws-state { grid-column: 1 / -1; }
@@ -313,6 +329,7 @@ tbody tr:hover { background: #f9fbf9; }
   .stats-filter > .button { flex: 1; }
   .detail-grid { grid-template-columns: 1fr; padding-inline: 16px; }
   .workbench .page-header { flex-wrap: wrap; }
+  .gesture-map-list > div { align-items: flex-start; flex-direction: column; gap: 4px; }
   .workbench-details { grid-template-columns: minmax(0, 1fr); }
   .workbench-setup { padding-inline: 12px; }
   .task-buttons { padding-inline: 12px; }

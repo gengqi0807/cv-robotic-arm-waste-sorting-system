@@ -33,7 +33,9 @@ class BackendClient:
         target = quote(path, safe="/")
         if query:
             target += "?" + quote_from_bytes(query, safe="!$&'()*+,-./:;=?@_%~")
-        connection = self.connection_type(self.host, self.port, timeout=10)
+        # Gesture model initialization on the first test frame can exceed 10s.
+        timeout = 60 if path == '/api/gesture/recognize' else 10
+        connection = self.connection_type(self.host, self.port, timeout=timeout)
         try:
             connection.request(method, target, body=body or None, headers=dict(headers))
             upstream = connection.getresponse()
