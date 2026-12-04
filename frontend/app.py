@@ -2,6 +2,7 @@
 
 from functools import wraps
 import os
+import threading
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, url_for
 from werkzeug.datastructures import Headers
@@ -37,6 +38,8 @@ def create_app(backend_request=None, *, backend_url=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 + 65536
     app.jinja_env.globals["navigation"] = NAVIGATION
+    app.extensions['gesture_recognizer_lock'] = threading.Lock()
+    app.config['GESTURE_CONFIDENCE_THRESHOLD'] = os.environ.get('GESTURE_CONFIDENCE_THRESHOLD', '0.8')
 
     def request_headers(names):
         return Headers((name, request.headers[name]) for name in names if name in request.headers)
@@ -60,6 +63,9 @@ def create_app(backend_request=None, *, backend_url=None):
 
     def can_control():
         return not g.web_context["auth_required"] or g.web_user and g.web_user["role"] == "operator"
+
+    from .gesture_api import register_gesture_api
+    register_gesture_api(app, view_context)
 
     def page_access(view):
         @wraps(view)

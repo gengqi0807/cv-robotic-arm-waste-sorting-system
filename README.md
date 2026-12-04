@@ -86,6 +86,21 @@ node --test tests/webrtc-player.test.cjs tests/login.test.cjs tests/gesture-test
 
 ## 本机手势测试（2026-12-04）
 
-人脸默认使用机械臂摄像头，手势测试使用电脑浏览器摄像头。正常登录后访问 http://127.0.0.1:5000/gesture-test，允许摄像头，保持单手稳定。模型在业务后端推理，两帧稳定后显示配置映射。首次模型加载可能需要几十秒。无手、多手或低置信度不显示操作。
+人脸默认使用机械臂摄像头，手势测试使用电脑浏览器摄像头。正常登录后访问 http://127.0.0.1:5000/gesture-test，允许摄像头，保持单手稳定。模型在电脑本机 Flask 推理，两帧稳定后显示配置映射。首次模型加载可能需要几十秒。无手、多手或低置信度不显示操作。
 
-当前只显示映射，不发送实际任务命令、不切换任务功能。若要单独联调电脑相机而设备尚未就绪，可使用已有密码/工牌备用认证后进入页面；不需要为了测试而关闭认证。API 若运行在机械臂上需同步 web_api 后端修改，并在其 API 独立环境安装 backend/requirements-gesture.txt。Linux ARM64 的 MediaPipe 运行与真人手势准确率尚待实测。
+当前只显示映射，不发送实际任务命令、不切换任务功能。若要单独联调电脑相机而设备尚未就绪，可使用已有密码/工牌备用认证后进入页面；不需要为了测试而关闭认证。手势依赖在电脑安装 `python -m pip install -r requirements-gesture.txt`，机械臂无需安装 MediaPipe/scikit-learn/joblib。手势图片不传往机械臂，电脑仅向业务后端查询登录状态；真人手势准确率仍待实测。
+
+## 当前手势部署（2026-12-04）
+
+手势推理与模型统一位于本电脑项目：frontend/gesture_recognition.py、frontend/gesture_api.py、data/gestures/。模型本地保存，不进入 Git。机械臂业务后端不再处理 /api/gesture/recognize；电脑 Flask 拦截该地址本地执行，仅登录状态校验请求 /api/web/context 发往机械臂，图片始终留在电脑。人脸认证和机械臂任务仍保持原架构。
+
+电脑运行：
+
+```powershell
+cd D:\code\python\cv-robotic-arm-waste-sorting-system
+python -m pip install -r requirements-gesture.txt
+$env:BACKEND_URL="http://192.168.137.100:5002"
+python app.py
+```
+
+登录后打开 http://127.0.0.1:5000/gesture-test。电脑须使用 Python 3.10–3.12（推荐已有 Python 3.12）。现有 OpenCV/依赖如果已能加载模型，不必为了测试重复安装。只需要普通页面时继续安装 requirements.txt。不因本项任务修改机械臂 Python 环境；旧版可选 requirements-gesture.txt 留作历史文件，无需在机械臂执行。
