@@ -196,8 +196,9 @@
 
     <section class="login-card">
       <h2>登录</h2>
+      {% if g.web_context.local_only %}<p class="hint">设备未就绪，已切换本机摄像头登录。认证后可进行本机手势测试；连接设备后需重新认证。</p>{% endif %}
       {% if g.web_context.face_image_login_enabled %}
-        <form id="face-form" enctype="multipart/form-data" data-camera-source="{{ g.web_context.face_camera_source or 'browser' }}">
+        <form id="face-form" enctype="multipart/form-data" data-local-auth="{{ 'true' if g.web_context.local_only else 'false' }}" data-camera-source="{{ g.web_context.face_camera_source or 'browser' }}">
           <video id="face-preview" class="camera-preview" aria-label="本机摄像头预览" autoplay muted playsinline hidden></video>
           <img id="robot-face-preview" class="camera-preview" alt="机械臂人脸观察位画面" hidden>
           <div class="camera-buttons">

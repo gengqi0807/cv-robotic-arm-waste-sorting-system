@@ -10,7 +10,8 @@
   const upload = select('face-upload');
   const status = select('camera-status');
   const success = select('face-success');
-  const robotMode = faceForm?.dataset?.cameraSource === 'robot';
+  let robotMode = faceForm?.dataset?.cameraSource === 'robot';
+  let localAuth = faceForm?.dataset?.localAuth === 'true';
   const robotPreview = select('robot-face-preview');
   let stream;
   let generation = 0;
@@ -48,10 +49,10 @@
     target.className = 'notice success';
     target.textContent = `${byFace ? '人脸识别成功' : '登录成功'}：${result.name || result.operator_id} · ${result.role_name || roles[result.role] || result.role}，正在进入系统…`;
     target.hidden = false;
-    showStatus('身份已确认');
+    showStatus(result.local_only ? '本机身份已确认，可进行手势测试' : '身份已确认');
     passwordForm.querySelector('button[type="submit"]').disabled = true;
     if (upload) upload.disabled = true;
-    redirectTimer = setTimeout(() => window.location.assign(homes[result.role] || '/records'), 1400);
+    redirectTimer = setTimeout(() => window.location.assign(result.local_only ? '/gesture-test' : (homes[result.role] || '/records')), 1400);
   }
   async function login(endpoint, options, controller) {
     const timeout = setTimeout(() => controller.abort(), 15000);
@@ -95,10 +96,12 @@
         robotPreview.src = '/api/auth/face/preview?t=' + Date.now();
         robotPreview.hidden = false;
       }
-      const {response, result} = await login(robotMode ? '/api/auth/face/device' : '/api/auth/face/image', {body}, controller);
+      const endpoint = robotMode ? '/api/auth/face/device' : localAuth ? '/api/local/auth/face/image' : '/api/auth/face/image';
+      const {response, result} = await login(endpoint, {body}, controller);
       if (generation !== current) return;
       if (response.ok && result.authorized) { accepted(result, true); return; }
       if (response.status === 409) {
+        if (robotMode) { robotMode = false; localAuth = true; stopCamera(); startCamera(); return; }
         showStatus(result.error || '等待机械臂到达人脸观察位…');
       } else if (response.status === 422 || response.status === 401) {
         showStatus(response.status === 422 ? '请让单张人脸清晰出现在镜头中，正在继续识别…' : '暂未匹配到登记人员，请正对镜头，正在重试…');
@@ -107,6 +110,7 @@
       }
     } catch (error) {
       if (generation !== current) return;
+      if (robotMode) { robotMode = false; localAuth = true; stopCamera(); startCamera(); return; }
       stopCamera();
       showError(error.name === 'AbortError' ? new Error('识别请求超时，请重新开启识别。') : error);
       showStatus('自动识别已停止');

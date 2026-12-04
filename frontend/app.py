@@ -40,6 +40,8 @@ def create_app(backend_request=None, *, backend_url=None):
     app.jinja_env.globals["navigation"] = NAVIGATION
     app.extensions['gesture_recognizer_lock'] = threading.Lock()
     app.config['GESTURE_CONFIDENCE_THRESHOLD'] = os.environ.get('GESTURE_CONFIDENCE_THRESHOLD', '0.8')
+    from .local_auth import register_local_auth
+    local_user = register_local_auth(app)
 
     def request_headers(names):
         return Headers((name, request.headers[name]) for name in names if name in request.headers)
@@ -57,7 +59,16 @@ def create_app(backend_request=None, *, backend_url=None):
 
     def view_context():
         if "web_context" not in g:
-            g.web_context = backend_result("/api/web/context")
+            user = local_user()
+            if user:
+                g.web_context = dict(auth_required=True, user=user, local_only=True,
+                                     face_image_login_enabled=True, face_camera_source='browser')
+            else:
+                try:
+                    g.web_context = backend_result("/api/web/context")
+                except BackendUnavailable:
+                    g.web_context = dict(auth_required=True, user=None, local_only=True,
+                                         face_image_login_enabled=True, face_camera_source='browser')
             g.web_user = g.web_context["user"]
         return g.web_context
 
@@ -126,7 +137,16 @@ def create_app(backend_request=None, *, backend_url=None):
     def login_page():
         view_context()
         if g.web_user:
+            if g.web_context.get('local_only'):
+                return redirect(url_for('gesture_test_page'))
             return redirect(url_for(ROLE_HOME[g.web_user["role"]]))
+        if g.web_context.get('face_camera_source') == 'robot':
+            try:
+                preview = backend_request('GET','/api/auth/face/preview',Headers())
+                if preview.status_code != 200:
+                    g.web_context = {**g.web_context, 'face_camera_source':'browser', 'local_only':True}
+            except BackendUnavailable:
+                g.web_context = {**g.web_context, 'face_camera_source':'browser', 'local_only':True}
         return render_template("login.html")
 
     @app.get('/api/video/config')
@@ -161,6 +181,8 @@ def create_app(backend_request=None, *, backend_url=None):
     @app.get("/maintain")
     @page_access
     def maintain_page():
+        if view_context().get('local_only'):
+            return render_template('maintain.html',device=dict(device_online=False,task_state='idle',robot_state='idle',message='本机测试模式，未连接设备。'))
         return render_template("maintain.html", device=backend_result("/api/web/maintenance"))
 
     @app.get("/expression")
@@ -178,6 +200,14 @@ def create_app(backend_request=None, *, backend_url=None):
         origin = request.headers.get("Origin")
         if request.method in {"POST", "DELETE"} and origin and origin.rstrip("/") != request.host_url.rstrip("/"):
             return jsonify(error="跨来源请求已拒绝。"), 403
+        if local_user():
+            if api_path == 'web/context':
+                return jsonify(view_context())
+            if api_path == 'auth/logout':
+                response = redirect('/login')
+                response.delete_cookie('sorting_local_session')
+                return response
+            return jsonify(error='本机测试登录仅用于本机识别；请连接设备并重新认证后操作。',local_only=True),409
         return backend_request(request.method, f"/api/{api_path}", request_headers(API_HEADERS),
                                request.get_data(), request.query_string)
 

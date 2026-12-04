@@ -305,4 +305,4 @@ class WebAccessTests(unittest.TestCase):
         self.app.config.update(FACE_CAMERA_SOURCE='robot', FACE_IMAGE_LOGIN_ENABLED=True)
         self.assertEqual(self.client.get('/api/web/context').json['face_camera_source'], 'robot')
         self.assertEqual(self.client.post('/api/auth/face/image').status_code, 409)
-        self.assertIn('data-camera-source="robot"', self.client.get('/login').get_data(as_text=True))
+        self.assertIn('data-camera-source="browser"', self.client.get('/login').get_data(as_text=True))
