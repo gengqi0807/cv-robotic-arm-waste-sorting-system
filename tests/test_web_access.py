@@ -274,7 +274,7 @@ class WebAccessTests(unittest.TestCase):
             ('thumb_up', 'previous_feature'), ('thumb_down', 'next_feature'),
             ('palm', 'confirm'), ('fist', 'start'), ('ok', None),
         ]
-        with patch('backend.gesture_recognition.StaticGestureRecognizer') as cls:
+        with patch('frontend.gesture_recognition.StaticGestureRecognizer') as cls:
             cls.return_value.recognize.side_effect = [
                 {'gesture': label, 'gesture_name': label, 'confidence': 0.93,
                  'reason': 'RECOGNIZED', 'hands': 1, 'inference_ms': 8.0}

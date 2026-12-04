@@ -68,3 +68,6 @@ data/faces/*
 data/faces_unknown_test/
 data/faces_unknown_calibration/
 data/faces_acceptance/
+
+# PC-local gesture model bundle
+data/gestures/

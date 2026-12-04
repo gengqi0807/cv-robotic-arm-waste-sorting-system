@@ -30,7 +30,8 @@ def create_app(test_config=None, connection_factory=None):
     frontend.config = backend.config
 
     def dispatch(environ, start_response):
-        service = backend_api if environ["PATH_INFO"].startswith("/api/") and environ["PATH_INFO"] != '/api/video/config' else frontend.wsgi_app
+        local_api = environ['PATH_INFO'] in ('/api/video/config', '/api/gesture/recognize')
+        service = backend_api if environ["PATH_INFO"].startswith("/api/") and not local_api else frontend.wsgi_app
         return service(environ, start_response)
 
     backend.wsgi_app = dispatch
