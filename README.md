@@ -131,3 +131,7 @@ python app.py
 运行 `python app.py --video` 同时启动 Flask 和 MediaMTX/FFmpeg。默认机器人 IP 为 192.168.137.100，按本机到机器人路由自动选择电脑地址；多网卡/VPN 选错时用 `--pc-ip 192.168.137.101` 显式指定。可用 `--robot-ip` 指定机器人地址。只运行 `python app.py` 仍为无视频工具的独立前端测试。
 
 Ctrl+C 停止网页与本次启动的视频子进程；视频启动失败时网页继续运行并显示终端错误，端口冲突不抢占。仍须先启动机器人端相机/后端，电脑已配置固定令牌及 D:/tool 的工具。本次静态及视频模块 7 项测试通过，未执行实机推流。
+
+## 数据库归属修正
+
+机械臂启动不再运行 Flask/MySQL 预检。电脑运行 `python app.py --with-backend --video` 在 5000 同时提供页面和业务 API；仅电脑访问其本机 MySQL。数据库配置在 backend/db/config.ini 或电脑 .env 的 MYSQL_*。机械臂同步 tools/start_system.py 和 start_authenticated_robot.sh 后执行 bash start_system.sh，自动使用 SSH 来源电脑的 5000 API，或用 --pc-ip 显式指定。机械臂不需要 MySQL、PyMySQL 或数据库账号；已安装的 PyMySQL 无需卸载。
