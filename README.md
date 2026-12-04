@@ -104,3 +104,16 @@ python app.py
 ```
 
 登录后打开 http://127.0.0.1:5000/gesture-test。电脑须使用 Python 3.10–3.12（推荐已有 Python 3.12）。现有 OpenCV/依赖如果已能加载模型，不必为了测试重复安装。只需要普通页面时继续安装 requirements.txt。不因本项任务修改机械臂 Python 环境；旧版可选 requirements-gesture.txt 留作历史文件，无需在机械臂执行。
+
+## 独立启动与相机回退
+
+只运行 `python app.py` 也能打开登录页。登录时先探测机械臂后端及人脸观察位画面，画面可用优先用机械臂摄像头；后端不可达/画面未就绪自动改用电脑摄像头和本地 data/faces 模型认证。无需机械臂或数据库即可登录本机手势测试页。本机模式单独显示“本机测试”，四名登记人员保持原姓名和角色；签名会话 Cookie 与机械臂登录分开，服务重启需重新登录。
+
+本机认证只授予本机测试权限，不转发任务操作、不读取或伪造真实数据库记录。连接设备后退出本机登录，再登录机械臂完成设备认证。模型和登记特征仅本地保存，未提交 Git；换电脑须另行复制 data/faces 和 data/gestures。电脑摄像头须通过 localhost/127.0.0.1 或 HTTPS 授权。
+
+```powershell
+cd D:\code\python\cv-robotic-arm-waste-sorting-system
+python app.py
+```
+
+打开 http://127.0.0.1:5000/login，成功后自动进入 http://127.0.0.1:5000/gesture-test。无需运行 RobotArm-a/web_api。首次电脑依赖安装 `python -m pip install -r requirements-gesture.txt`，它同时包含人脸所需 OpenCV/numpy。未连接设备时密码/工牌不能向设备校验，请使用本机人脸认证。
