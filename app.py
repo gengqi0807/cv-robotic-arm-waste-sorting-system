@@ -7,7 +7,7 @@ import sys
 # Running app.py serves only the frontend; all /api calls go to BACKEND_URL.
 api_root = Path(os.environ.get('ROBOT_WEB_API_ROOT',
     str(Path(__file__).resolve().parent.parent / 'robotic-arm/RobotArm-a/web_api')))
-if api_root.is_dir():
+if api_root.is_dir() and not Path(__file__).with_name('backend').is_dir():
     sys.path.insert(0, str(api_root))
 
 from werkzeug.test import Client
@@ -52,10 +52,11 @@ if __name__ == "__main__":
     import threading
     parser = argparse.ArgumentParser(description='电脑前端；--video 同时启动实时视频服务')
     parser.add_argument('--video', action='store_true')
+    parser.add_argument('--with-backend', action='store_true', help='电脑同时运行业务 API，由电脑访问 MySQL')
     parser.add_argument('--pc-ip', help='留空时按到机械臂的路由自动选择电脑 IP')
     parser.add_argument('--robot-ip', default='192.168.137.100')
     args = parser.parse_args()
-    frontend = create_frontend()
+    frontend = create_app({'FACE_CAMERA_SOURCE':'browser'}) if args.with_backend else create_frontend()
     stopped = threading.Event()
     worker = None
     if args.video:
