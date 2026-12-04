@@ -5,6 +5,7 @@ from functools import wraps
 from hmac import compare_digest
 from math import isfinite
 from pathlib import Path
+from threading import Lock
 import time
 from uuid import uuid4
 
@@ -13,11 +14,11 @@ from flask import abort, g, jsonify, redirect, request
 from pymysql import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from .expression import EXPRESSION_ACTIONS, SmileDetector, SmileGate
 
 ROLES = ("operator", "manager", "maintainer")
 SESSION_COOKIE = "sorting_session"
 SESSION_SECONDS = 8 * 60 * 60
-EXPRESSION_ACTIONS = {"smile_wave", "smile_nod"}
 
 
 def now_ms():
@@ -60,7 +61,12 @@ def insert_user(connection, operator_id, name, role, status, password, badge_cod
     return {"user_id": user_id, "operator_id": operator_id, "role": role, "status": status}
 
 
-def register_web_access(app, open_connection, bridge_snapshot, require_same_origin):
+def register_web_access(app, open_connection, bridge_snapshot, require_same_origin,
+                        queue_expression, expire_expression):
+    smile_gate = SmileGate()
+    detector = None
+    detector_lock = Lock()
+
     def session_id():
         return request.headers.get("X-Session-ID") or request.cookies.get(SESSION_COOKIE)
 
@@ -303,79 +309,111 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
         return jsonify(deleted=True, operator_id=operator_id)
 
     def get_config(cursor):
-        cursor.execute("SELECT * FROM `expression_config` WHERE `operator_id` = %s", (g.web_user["operator_id"],))
+        cursor.execute("SELECT `operator_id`, `enabled`, `action_id`, `updated_at` FROM `expression_config` "
+                       "WHERE `operator_id` = %s", (g.web_user["operator_id"],))
         row = cursor.fetchone()
         if row:
-            return {**row, "enabled": bool(row["enabled"]), "authorized": bool(row["authorized"])}
-        return {"operator_id": g.web_user["operator_id"], "enabled": False, "authorized": False,
+            return {**row, "enabled": bool(row["enabled"])}
+        return {"operator_id": g.web_user["operator_id"], "enabled": False,
                 "action_id": "smile_wave", "updated_at": None}
 
     @app.get("/api/expression/config")
     @require_role("operator")
     def get_expression_config():
         with closing(open_connection()) as connection, connection.cursor() as cursor:
-            return jsonify(get_config(cursor))
+            return jsonify(**get_config(cursor), live_enabled=app.config["EXPRESSION_LIVE_ENABLED"])
 
     @app.post("/api/expression/config")
     @require_role("operator")
     def update_expression_config():
         same_origin()
         payload = json_object("expression_config")
-        enabled, authorized = payload.get("enabled", False), payload.get("authorized", False)
+        enabled = payload.get("enabled", False)
         action = field_text(payload, "action_id", 64, default="smile_wave")
-        if not isinstance(enabled, bool) or not isinstance(authorized, bool) or action not in EXPRESSION_ACTIONS:
-            abort(400, description="互动开关、授权或动作无效。")
+        if not isinstance(enabled, bool) or action not in EXPRESSION_ACTIONS:
+            abort(400, description="互动开关或动作无效。")
         identifier, timestamp = g.web_user["operator_id"], now_ms()
         with closing(open_connection()) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "INSERT INTO `expression_config` (`operator_id`, `enabled`, `authorized`, `action_id`, `updated_at`) "
-                "VALUES (%s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE `enabled` = %s, `authorized` = %s, "
+                "INSERT INTO `expression_config` (`operator_id`, `enabled`, `action_id`, `updated_at`) "
+                "VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE `enabled` = %s, "
                 "`action_id` = %s, `updated_at` = %s",
-                (identifier, enabled, authorized, action, timestamp, enabled, authorized, action, timestamp),
+                (identifier, enabled, action, timestamp, enabled, action, timestamp),
             )
             connection.commit()
-        return jsonify(operator_id=identifier, enabled=enabled, authorized=authorized, action_id=action,
-                       updated_at=timestamp)
+        return jsonify(operator_id=identifier, enabled=enabled, action_id=action,
+                       updated_at=timestamp, live_enabled=app.config["EXPRESSION_LIVE_ENABLED"])
 
     @app.get("/api/expression/log")
     @require_role("operator")
     def get_expression_log():
+        expire_expression()
         with closing(open_connection()) as connection, connection.cursor() as cursor:
             cursor.execute("SELECT * FROM `expression_log` WHERE `operator_id` = %s "
                            "ORDER BY `triggered_at_ms` DESC LIMIT 20", (g.web_user["operator_id"],))
             return jsonify(items=cursor.fetchall())
 
-    @app.post("/api/expression/trigger")
+    def trigger_block_reason(config, task):
+        if not config["enabled"]:
+            return "已关闭"
+        if task["task_state"] == "running":
+            return "分拣中禁止互动"
+        if task["task_state"] in {"paused", "fault", "estop"} or task["robot_state"] != "idle" or task["is_busy"]:
+            return "设备当前状态禁止互动"
+        return None
+
+    def record_expression(connection, cursor, config, log_id, result):
+        cursor.execute(
+            "INSERT INTO `expression_log` (`log_id`, `operator_id`, `action_id`, `triggered_at_ms`, `result`) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (log_id, config["operator_id"], config["action_id"], now_ms(), result),
+        )
+        connection.commit()
+
+    @app.post("/api/expression/frame")
     @require_role("operator")
-    def trigger_expression():
+    def expression_frame():
+        nonlocal detector
         same_origin()
-        payload = json_object("expression")
-        confidence = read_confidence(payload)
-        detected = payload.get("detected", False)
-        if not isinstance(detected, bool):
-            abort(400, description="detected 必须为布尔值。")
+        received_at = time.monotonic()
+        if "mode" in request.args:
+            abort(400, description="页面已更新，请刷新后重新开启互动。")
+        if request.mimetype != "image/jpeg":
+            abort(415, description="摄像头画面需使用 JPEG。")
         with closing(open_connection()) as connection, connection.cursor() as cursor:
             config = get_config(cursor)
-            task = bridge_snapshot()
             if not config["enabled"]:
-                result = "已关闭"
-            elif not config["authorized"]:
-                result = "未授权"
-            elif task["task_state"] == "running":
-                result = "分拣中禁止互动"
-            elif task["task_state"] in {"paused", "fault", "estop"} or task["robot_state"] != "idle" or task["is_busy"]:
-                result = "设备当前状态禁止互动"
-            elif not detected or confidence < 0.8:
-                result = "置信度不足"
+                abort(403, description="请先开启表情互动。")
+        frame = request.stream.read(256 * 1024 + 1)
+        if len(frame) > 256 * 1024:
+            abort(413, description="摄像头画面不得超过 256 KB。")
+        if not frame or not frame.startswith(b"\xff\xd8"):
+            abort(400, description="摄像头画面为空或格式无效。")
+        try:
+            with detector_lock:
+                if detector is None:
+                    detector = SmileDetector(Path(app.config["FACE_MODEL_DIR"]))
+            smiling = detector.detect(frame)
+        except (ImportError, OSError, RuntimeError):
+            abort(503, description="笑脸检测器不可用，请检查 OpenCV 和模型配置。")
+        except ValueError:
+            abort(400, description="无法读取摄像头画面。")
+
+        detection = "smile" if smiling else "neutral" if smiling is False else "no_face"
+        if not smile_gate.observe(g.web_user["session_id"], smiling):
+            return jsonify(detection=detection, attempted=False)
+
+        log_id = str(uuid4())
+        with closing(open_connection()) as connection, connection.cursor() as cursor:
+            config = get_config(cursor)
+            result = trigger_block_reason(config, bridge_snapshot())
+            if not result:
+                result = queue_expression(config, g.web_user, log_id, received_at,
+                                          lambda value: record_expression(connection, cursor, config, log_id, value))
             else:
-                result = "success"
-            cursor.execute(
-                "INSERT INTO `expression_log` (`log_id`, `operator_id`, `action_id`, `triggered_at_ms`, `result`) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (str(uuid4()), config["operator_id"], config["action_id"], now_ms(), result),
-            )
-            connection.commit()
-        return jsonify(triggered=result == "success", simulated=True, result=result, action_id=config["action_id"])
+                record_expression(connection, cursor, config, log_id, result)
+        return jsonify(detection=detection, attempted=True, result=result, log_id=log_id,
+                       triggered=result == "已排队", action_id=config["action_id"])
 
     @app.cli.command("create-manager")
     @click.option("--operator-id", prompt="员工编号")

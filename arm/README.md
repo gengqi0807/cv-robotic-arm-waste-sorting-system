@@ -75,6 +75,8 @@ export ROBOT_BRIDGE_TOKEN="<和 Flask 端 .env 里一致的令牌>"
 export ROBOT_BRIDGE_DEVICE_IP="<板子自己的 IP>"
 ```
 
+现场确认观察位、动作方向和活动空间后，可在 `robot_bridge.env` 配置 `ROBOT_EXPRESSION_NOD_OFFSET`（4 号舵机）或 `ROBOT_EXPRESSION_WAVE_OFFSET`（5 号舵机），单位为度，整数绝对值为 1 至 8。两个值留空时板端不提供表情动作。后端还需启用 `EXPRESSION_LIVE_ENABLED=1`。板端仅在空闲、六轴实测角度各自距观察位不超过 3 度，并收到后端确认回执时下发动作。
+
 3. 启动（联调模式，数据上报到 Flask）：
 
 ```bash

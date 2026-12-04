@@ -259,6 +259,72 @@ def main():
     # 简单动作（读舵机/蜂鸣器/RGB/摆动）直接在这里做；
     # 复杂动作（叠罗汉/搬运/跳舞/语音）调用仓库里的脚本或留给后续。
     _action_lock = threading.Lock()
+    expression_preparing = threading.Event()
+
+    def handle_expression(command):
+        trigger_id = command.get("trigger_id")
+        preset = bridge.expression_offsets.get(command.get("action"))
+        if (not preset or bridge.task_state not in ("idle", "finished") or bridge.robot_state != "idle"
+                or garbage_robot.is_busy or grab_lock.locked() or not _action_lock.acquire(blocking=False)):
+            bridge.expression_phase(trigger_id, "rejected")
+            return
+        expression_preparing.set()
+
+        def _run():
+            def before_deadline():
+                return time.monotonic() < command["deadline"]
+
+            def still_idle():
+                return bridge.task_state in ("idle", "finished") and bridge.robot_state == "idle"
+
+            def read_joints():
+                return [arm.Arm_serial_servo_read(i) for i in range(1, 7)]
+
+            def near_pose(actual, expected, tolerance=3):
+                return all(angle is not None and abs(angle - reference) <= tolerance
+                           for angle, reference in zip(actual, expected))
+
+            try:
+                if not before_deadline() or not still_idle():
+                    bridge.expression_phase(trigger_id, "rejected")
+                    return
+                base = read_joints()
+                if not near_pose(base, joints_0):
+                    bridge.expression_phase(trigger_id, "rejected")
+                    return
+                joint, offset = preset
+                target = base.copy()
+                target[joint] += offset
+                if not 0 <= target[joint] <= 180 or not before_deadline():
+                    bridge.expression_phase(trigger_id, "rejected")
+                    return
+                if not bridge.expression_phase(trigger_id, "ready") or not before_deadline() or not still_idle():
+                    bridge.expression_phase(trigger_id, "rejected")
+                    return
+                expression_preparing.clear()
+                arm.Arm_serial_servo_write6_array(target, 800)
+                bridge.expression_phase(trigger_id, "started")
+                time.sleep(0.85)
+                if not still_idle():
+                    bridge.expression_phase(trigger_id, "failed")
+                    return
+                reached_target = near_pose(read_joints(), target, min(3, abs(offset) - 1))
+                arm.Arm_serial_servo_write6_array(base, 800)
+                time.sleep(0.85)
+                if not near_pose(read_joints(), base):
+                    raise RuntimeError("表情互动结束后未确认回到起始位置。")
+                if not reached_target:
+                    bridge.expression_phase(trigger_id, "failed")
+                    return
+                bridge.expression_phase(trigger_id, "done")
+            except Exception as error:
+                bridge.complete_motion(error)
+                bridge.expression_phase(trigger_id, "failed")
+            finally:
+                _action_lock.release()
+                expression_preparing.clear()
+
+        threading.Thread(target=_run, daemon=True).start()
 
     def handle_action(action, args):
         if not _action_lock.acquire(blocking=False):
@@ -403,6 +469,7 @@ def main():
     _fps_t0 = time.time()
     _fps_n = 0
     _poll_counter = 0
+    last_interaction_poll = 0.0
     # 多帧确认参数：连续 STABLE_FRAMES 帧同一颜色 + 坐标差 <= POS_TOL（米）才抓
     STABLE_FRAMES = 3
     POS_TOL = 0.02
@@ -416,7 +483,9 @@ def main():
         while rclpy.ok():
             # ---- 每 10 帧轮询一次前端命令（start/pause/resume/finish/action）----
             _poll_counter += 1
-            if bridge is not None and _poll_counter % 10 == 0:
+            interaction_poll = bridge is not None and bridge.expression_offsets and time.monotonic() - last_interaction_poll >= 0.15
+            if bridge is not None and (_poll_counter % 10 == 0 or interaction_poll):
+                last_interaction_poll = time.monotonic()
                 try:
                     for _cmd in bridge.poll():
                         _name = _cmd.get("command")
@@ -438,6 +507,8 @@ def main():
                             bridge.message = "任务已结束。"
                         elif _name == "action":
                             handle_action(_cmd.get("action"), _cmd.get("args") or {})
+                        elif _name == "expression":
+                            handle_expression(_cmd)
                 except Exception as _e:
                     print("[poll] 轮询失败:", _e)
 
@@ -483,7 +554,7 @@ def main():
             # 动作执行期间（叠罗汉/搬运工/读舵机…）不要覆盖它自己的提示，
             # 否则页面永远显示“任务运行中，正在识别并等待可抓取目标”。
             _busy_action = _action_lock.locked()
-            if msg and get_task_state() != "running":
+            if msg and get_task_state() != "running" and not _busy_action:
                 wait_message = "已识别到积木：%s（%s）；点页面上的「开始」即可抓取。" % (
                     ", ".join(msg.keys()), _stability)
                 if wait_message != last_wait_message:
@@ -501,7 +572,7 @@ def main():
                 report(detections=list(msg.keys()), is_busy=garbage_robot.is_busy,
                        message=_m)
                 last_wait_message = None
-            else:
+            elif not expression_preparing.is_set():
                 # 动作进行中：只更新识别结果，保留动作自己的 message
                 report(detections=list(msg.keys()), is_busy=True)
 

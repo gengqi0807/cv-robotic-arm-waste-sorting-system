@@ -17,7 +17,7 @@
 | 登录 | `/login` | 密码或工牌登录，可选人脸图片匹配 |
 | 账号管理 | `/users` | 班组长查看、新增和删除账号 |
 | 设备维护 | `/maintain` | 维护员可查看设备概况，位置校准待接入 |
-| 表情互动 | `/expression` | 操作员配置授权、开关和预设动作，模拟并查看触发结果 |
+| 表情互动 | `/expression` | 操作员开启摄像头识别笑脸，并查看动作结果 |
 
 ### 课程任务演示（`/tasks` 页）
 
@@ -132,7 +132,11 @@ python -m flask --app backend.app create-manager
 
 ### 表情互动
 
-操作员可在 `/expression` 保存独立开关、授权和预设动作。模拟笑脸请求走同一个触发 API。服务端结合实时任务、机械臂状态和置信度作判断，记录模拟结果。真实笑脸识别与板端动作待联调。
+表情互动使用通用 YuNet 人脸检测器和 OpenCV 笑脸检测器，无需另外采集训练照片。安装 `backend/requirements-face.txt` 中的依赖。将 [YuNet 模型](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) 的 `face_detection_yunet_2023mar.onnx` 放入 `data/faces/`。如果 OpenCV 安装包没有自带笑脸检测器，将 [haarcascade_smile.xml](https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/haarcascade_smile.xml) 下载到同一目录。已配置人脸登录时可共用 YuNet 模型，表情互动无需加载员工人脸数据。
+
+本项目按小组成员已同意参与配置互动。用操作员账号打开 `/expression`，选择预设动作并打开表情互动开关。浏览器取得摄像头权限后开始识别。开关关闭时立即停止发送画面，动作选择会自动生效。两帧连续微笑触发一次，连续三帧自然表情后可再次触发。摄像头画面仅在内存中用于检测。浏览器需通过 `localhost`、`127.0.0.1` 或 HTTPS 访问摄像头。
+
+默认仅检测真实微笑。要派发动作，后端需设置 `EXPRESSION_LIVE_ENABLED=1`，并按 [板端说明](arm/README.md) 配置已确认的动作偏移。运行、暂停、故障或设备忙时禁止互动，动作派发要求板端处于在线空闲状态。日志区分已排队、板端已下发首条指令和动作结果。实机验收由知情同意的成员现场完成，静止和移动场景各至少 20 次，记录从开始微笑到机械臂实际启动的延迟，并检查开关关闭和分拣时均禁止触发。日志中的毫秒数从服务端收到确认帧算至收到板端下发回执，现场可用录像测量完整延迟。
 
 ## 与机械臂联调
 

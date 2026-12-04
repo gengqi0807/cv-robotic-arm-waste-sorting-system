@@ -46,6 +46,18 @@ class RobotBridge:
         self.robot_state = "idle"
         self.message = "等待任务启动。"
         self.clock_offset_ms = 0
+        self.expression_offsets = {}
+        for action, variable, joint in (
+            ("smile_nod", "ROBOT_EXPRESSION_NOD_OFFSET", 3),
+            ("smile_wave", "ROBOT_EXPRESSION_WAVE_OFFSET", 4),
+        ):
+            value = os.environ.get(variable, "")
+            try:
+                offset = int(value)
+            except ValueError:
+                continue
+            if 0 < abs(offset) <= 8:
+                self.expression_offsets[action] = (joint, offset)
 
     def report_error(self, error):
         now = time.monotonic()
@@ -98,13 +110,19 @@ class RobotBridge:
             self.message = '分拣动作完成，已确认返回观察位。'
 
     def poll(self):
+        sent_at = time.monotonic()
         result = self._request("GET", f"/api/robot/poll?after_seq={self.after_seq}")
         self.poll_failed = bool(self.token) and result is None
         if not result:
             return []
         commands = result.get("commands", [])
-        if commands:
+        if "last_command_seq" in result:
+            self.after_seq = max(self.after_seq, int(result["last_command_seq"]))
+        elif commands:
             self.after_seq = max(int(item.get("seq", self.after_seq)) for item in commands)
+        for command in commands:
+            if command.get("command") == "expression":
+                command["deadline"] = sent_at + command.get("remaining_ms", 0) / 1000
         return commands
 
     def status(self, detections=None, busy=False, message=None):
@@ -115,7 +133,12 @@ class RobotBridge:
             "detections": detections or [],
             "is_busy": bool(busy),
             "message": (message or self.message)[:256],
+            "expression_actions": list(self.expression_offsets),
         })
+
+    def expression_phase(self, trigger_id, phase):
+        result = self._request("POST", "/api/robot/expression", {"trigger_id": trigger_id, "phase": phase})
+        return bool(result and result.get("accepted"))
 
     def upload_frame(self, frame, frame_id):
         """上传压缩后的 JPEG 帧；失败时不阻断本地识别循环。"""

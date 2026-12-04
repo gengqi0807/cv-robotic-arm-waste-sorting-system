@@ -39,6 +39,17 @@ class NoFaceError(ValueError):
     """A face sample must contain exactly one detectable face."""
 
 
+def single_face(detector, image):
+    height, width = image.shape[:2]
+    detector.setInputSize((width, height))
+    _, faces = detector.detect(image)
+    minimum_side = max(32, 0.12 * min(width, height))
+    candidates = [] if faces is None else [face for face in faces if min(face[2:4]) >= minimum_side]
+    if len(candidates) != 1:
+        raise NoFaceError("图片中未检测到单张人脸。")
+    return candidates[0]
+
+
 def normalize_feature(feature: np.ndarray) -> np.ndarray:
     norm = float(np.linalg.norm(feature))
     if not np.isfinite(norm) or norm <= 0:
@@ -64,14 +75,7 @@ class FaceFeatures:
         if scale < 1.0:
             image = cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))),
                                interpolation=cv2.INTER_AREA)
-        height, width = image.shape[:2]
-        self.detector.setInputSize((width, height))
-        _, faces = self.detector.detect(image)
-        minimum_side = max(32, 0.12 * min(width, height))
-        candidates = [] if faces is None else [face for face in faces if min(face[2:4]) >= minimum_side]
-        if len(candidates) != 1:
-            raise NoFaceError("图片中未检测到单张人脸。")
-        face = self.extractor.alignCrop(image, candidates[0])
+        face = self.extractor.alignCrop(image, single_face(self.detector, image))
         return normalize_feature(self.extractor.feature(face).reshape(-1))
 
 

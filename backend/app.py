@@ -21,6 +21,7 @@ from project_config import ROOT_DIR, load_local_env
 
 from .database import get_connection, load_db_config
 from .web_access import ROLES, register_web_access
+from .expression import EXPRESSION_ACTIONS, START_DEADLINE_MS
 
 
 EVENT_FIELDS = (
@@ -186,6 +187,7 @@ def create_app(
         FACE_TERMINAL_TOKEN=os.environ.get("FACE_TERMINAL_TOKEN", ""),
         FACE_MODEL_DIR=ROOT_DIR / "data" / "faces",
         FACE_THRESHOLD=os.environ.get("FACE_THRESHOLD", ""),
+        EXPRESSION_LIVE_ENABLED=os.environ.get("EXPRESSION_LIVE_ENABLED") == "1",
     )
     app.config.update(test_config or {})
     app.config.setdefault("ROBOT_BRIDGE_TOKEN", os.environ.get("ROBOT_BRIDGE_TOKEN", ""))
@@ -204,6 +206,10 @@ def create_app(
         "latest_frame_id": None,
         "latest_frame_timestamp_ms": None,
         "commands": [],
+        "board_acknowledged_seq": 0,
+        "expression_actions": [],
+        "expression_motion": None,
+        "expression_status_at": None,
     }
     app.extensions["robot_bridge"] = bridge
     app.extensions["robot_bridge_lock"] = bridge_lock
@@ -250,7 +256,66 @@ def create_app(
                 return jsonify({"error": "跨来源任务控制请求已拒绝。"}), 403
         return None
 
-    require_role = register_web_access(app, open_connection, bridge_snapshot, require_same_origin)
+    def expression_idle():
+        status_at = bridge["expression_status_at"]
+        return (status_at is not None and monotonic_time.monotonic() - status_at <= 1
+                and bridge["task_state"] in {"idle", "finished"} and bridge["robot_state"] == "idle"
+                and not bridge["is_busy"] and bridge_snapshot()["device_online"])
+
+    def save_expression_result(motion, result):
+        connection = open_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("UPDATE expression_log SET result=%s WHERE log_id=%s", (result, motion["id"]))
+            connection.commit()
+        finally:
+            connection.close()
+
+    def active_expression():
+        motion = bridge["expression_motion"]
+        if motion and monotonic_time.monotonic() >= motion["expires"]:
+            result = "执行结果未确认" if motion["phase"] in {"ready", "started"} else "动作启动超时"
+            save_expression_result(motion, result)
+            bridge["expression_motion"] = None
+            return None
+        return motion
+
+    def queue_expression(config, user, log_id, received_at, log_trigger):
+        with bridge_lock:
+            action = config["action_id"]
+            deadline = received_at + START_DEADLINE_MS / 1000
+            if not app.config["EXPRESSION_LIVE_ENABLED"]:
+                result = "已识别微笑，实机动作未启用"
+            elif not expression_idle():
+                result = "需要在线且空闲的机械臂"
+            elif action not in bridge["expression_actions"]:
+                result = "板端未启用此互动动作"
+            elif active_expression() or bridge["board_acknowledged_seq"] != bridge["last_command_seq"]:
+                result = "设备正在处理其他命令"
+            elif monotonic_time.monotonic() >= deadline:
+                result = "动作启动超时"
+            else:
+                result = "已排队"
+            log_trigger(result)
+            if result == "已排队":
+                bridge["last_command_seq"] += 1
+                sequence = bridge["last_command_seq"]
+                bridge["expression_motion"] = {
+                    "id": log_id, "seq": sequence, "action": action, "operator_id": user["operator_id"],
+                    "session_id": user["session_id"], "phase": "queued", "received_at": received_at,
+                    "expires": deadline,
+                }
+                bridge["commands"] = (bridge["commands"] + [{
+                    "seq": sequence, "command": "expression", "action": action, "trigger_id": log_id,
+                }])[-100:]
+            return result
+
+    def expire_expression():
+        with bridge_lock:
+            active_expression()
+
+    require_role = register_web_access(app, open_connection, bridge_snapshot, require_same_origin,
+                                       queue_expression, expire_expression)
 
     @app.post("/api/tasks/control")
     @require_role("operator", optional=True)
@@ -281,6 +346,8 @@ def create_app(
             )
             if not online:
                 return jsonify({"accepted": False, "reason_code": "ROBOT_OFFLINE", "message": "机械臂未在线，未发送任务命令。"}), 409
+            if active_expression():
+                return jsonify({"accepted": False, "message": "请等待表情互动结束。"}), 409
             state = bridge["task_state"]
             allowed = {
                 "start": {"idle", "finished"},
@@ -346,6 +413,8 @@ def create_app(
             if not online:
                 return jsonify({"accepted": False, "reason_code": "ROBOT_OFFLINE",
                                 "message": "机械臂未在线，未发送动作命令。"}), 409
+            if active_expression():
+                return jsonify({"accepted": False, "message": "请等待表情互动结束。"}), 409
             bridge["last_command_seq"] += 1
             queued = {
                 "seq": bridge["last_command_seq"],
@@ -372,9 +441,15 @@ def create_app(
             bridge["robot_state"] = "idle"
             bridge["is_busy"] = False
             bridge["detections"] = []
+            bridge["expression_actions"] = []
+            bridge["expression_status_at"] = None
+            if bridge["expression_motion"]:
+                save_expression_result(bridge["expression_motion"], "板端重连，执行未确认")
+                bridge["expression_motion"] = None
             bridge["message"] = "机械臂客户端已连接，等待任务启动。"
             # 新进程从当前序号开始，避免重放上次进程遗留的启动命令。
             cursor = bridge["last_command_seq"]
+            bridge["board_acknowledged_seq"] = cursor
         return jsonify({"after_seq": cursor, "timestamp_ms": now_ms})
 
     @app.get("/api/robot/poll")
@@ -389,9 +464,72 @@ def create_app(
         if after_seq < 0:
             raise RequestError("after_seq 必须是非负整数。")
         with bridge_lock:
+            motion = active_expression()
             bridge["last_seen_monotonic"] = monotonic_time.monotonic()
-            commands = [item for item in bridge["commands"] if item["seq"] > after_seq]
+            bridge["board_acknowledged_seq"] = max(bridge["board_acknowledged_seq"],
+                                                   min(after_seq, bridge["last_command_seq"]))
+            commands = []
+            for item in bridge["commands"]:
+                if item["seq"] <= after_seq:
+                    continue
+                if item["command"] != "expression":
+                    commands.append(item)
+                elif motion and item["seq"] == motion["seq"] and motion["phase"] == "queued":
+                    remaining_ms = int((motion["expires"] - monotonic_time.monotonic()) * 1000)
+                    if remaining_ms > 0:
+                        commands.append({**item, "remaining_ms": remaining_ms})
+            # Keep the cursor moving over expired interaction commands without replaying them.
             return jsonify({"commands": commands, "last_command_seq": bridge["last_command_seq"], "timestamp_ms": int(monotonic_time.time() * 1000)})
+
+    @app.post("/api/robot/expression")
+    def report_expression():
+        auth_error = require_robot_token()
+        if auth_error:
+            return auth_error
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or payload.get("phase") not in ("ready", "started", "done", "rejected", "failed"):
+            raise RequestError("互动动作阶段无效。")
+        phase = payload["phase"]
+        with bridge_lock:
+            motion = active_expression()
+            if not motion or payload.get("trigger_id") != motion["id"]:
+                return jsonify(accepted=False), 409
+            if phase == "ready" and motion["phase"] == "queued":
+                connection = open_connection()
+                try:
+                    with connection.cursor() as cursor:
+                        cursor.execute(
+                            "SELECT 1 FROM `expression_config` c JOIN `session` s ON s.operator_id=c.operator_id "
+                            "JOIN `user` u ON u.operator_id=c.operator_id WHERE c.operator_id=%s "
+                            "AND c.enabled=1 AND c.action_id=%s "
+                            "AND s.session_id=%s AND s.expires_at_ms>%s AND u.status='active' AND u.role='operator'",
+                            (motion["operator_id"], motion["action"], motion["session_id"],
+                             int(monotonic_time.time() * 1000)),
+                        )
+                        interaction_allowed = cursor.fetchone()
+                finally:
+                    connection.close()
+                if (not expression_idle() or motion["action"] not in bridge["expression_actions"] or not interaction_allowed
+                        or monotonic_time.monotonic() >= motion["expires"]):
+                    save_expression_result(motion, "互动配置、设备状态或会话已变化，动作未执行")
+                    bridge["expression_motion"] = None
+                    return jsonify(accepted=False), 409
+                motion["phase"] = "ready"
+                motion["expires"] = monotonic_time.monotonic() + 5
+            elif phase == "started" and motion["phase"] == "ready":
+                elapsed = int((monotonic_time.monotonic() - motion["received_at"]) * 1000)
+                save_expression_result(motion, f"板端已下发首条动作指令（{elapsed} ms）")
+                motion["phase"] = "started"
+                motion["started_ms"] = elapsed
+            elif phase == "done" and motion["phase"] == "started":
+                save_expression_result(motion, f"板端已完成动作（首条指令 {motion['started_ms']} ms）")
+                bridge["expression_motion"] = None
+            elif phase in {"rejected", "failed"}:
+                save_expression_result(motion, "板端拒绝动作" if phase == "rejected" else "板端动作失败")
+                bridge["expression_motion"] = None
+            else:
+                return jsonify(accepted=False), 409
+        return jsonify(accepted=True)
 
     @app.post("/api/robot/status")
     def report_robot_status() -> tuple[Any, int] | Any:
@@ -414,12 +552,18 @@ def create_app(
         message = payload.get("message", "")
         if not isinstance(message, str) or len(message) > 256:
             raise RequestError("message 必须是不超过256个字符的字符串。")
+        expression_actions = payload.get("expression_actions", [])
+        if (not isinstance(expression_actions, list) or len(expression_actions) > len(EXPRESSION_ACTIONS)
+                or any(not isinstance(action, str) or action not in EXPRESSION_ACTIONS for action in expression_actions)):
+            raise RequestError("expression_actions 无效。")
         with bridge_lock:
             bridge["task_state"] = task_state
             bridge["robot_state"] = robot_state
             bridge["task_id"] = payload.get("task_id") or bridge["task_id"]
             bridge["detections"] = detections
             bridge["is_busy"] = is_busy
+            bridge["expression_actions"] = expression_actions
+            bridge["expression_status_at"] = monotonic_time.monotonic()
             bridge["message"] = message or "设备遥测正常。"
             bridge["last_seen_monotonic"] = monotonic_time.monotonic()
             bridge["updated_at_ms"] = int(monotonic_time.time() * 1000)
