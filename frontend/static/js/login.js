@@ -10,8 +10,8 @@
   const upload = select('face-upload');
   const status = select('camera-status');
   const success = select('face-success');
-  let robotMode = faceForm?.dataset?.cameraSource === 'robot';
-  let localAuth = faceForm?.dataset?.localAuth === 'true';
+  let robotMode = false;
+  let localAuth = true;
   const robotPreview = select('robot-face-preview');
   let stream;
   let generation = 0;
@@ -104,7 +104,7 @@
         if (robotMode) { robotMode = false; localAuth = true; stopCamera(); startCamera(); return; }
         showStatus(result.error || '等待机械臂到达人脸观察位…');
       } else if (response.status === 422 || response.status === 401) {
-        showStatus(response.status === 422 ? '请让单张人脸清晰出现在镜头中，正在继续识别…' : '暂未匹配到登记人员，请正对镜头，正在重试…');
+        showStatus(response.status === 422 ? (result.message || '请让单张人脸清晰出现在镜头中，正在继续识别…') : '暂未匹配到登记人员，请正对镜头，正在重试…');
       } else {
         throw new Error(result.error || result.message || '人脸识别服务暂不可用，请重试。');
       }
@@ -202,14 +202,14 @@
         bitmap = await createImageBitmap(file);
         const body = await encode(bitmap, bitmap.width, bitmap.height);
         body.append('terminal_id', 'web-image');
-        const {response, result} = await login('/api/auth/face/image', {body}, controller);
+        const {response, result} = await login('/api/local/auth/face/image', {body}, controller);
         if (generation !== current) return;
         if (!response.ok || !result.authorized) throw new Error(result.message || result.error || '未匹配到登记人员。');
         accepted(result, true);
       } catch (error) { if (generation === current) showError(error); }
       finally { bitmap?.close(); upload.disabled = open.disabled = recognized; }
     });
-    startCamera();
+    showStatus('点击“开始识别”后开启摄像头并识别。');
   }
   window.addEventListener('pagehide', () => { stopCamera(); clearTimeout(redirectTimer); });
   document.addEventListener('visibilitychange', () => {

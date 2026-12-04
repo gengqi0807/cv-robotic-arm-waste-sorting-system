@@ -42,7 +42,7 @@ class StandaloneTests(unittest.TestCase):
                 return Response('{"user":null,"auth_required":true,"face_image_login_enabled":true,"face_camera_source":"robot"}',mimetype='application/json')
             return Response(b'image',mimetype='image/jpeg')
         client=create_app(remote).test_client()
-        self.assertIn('data-camera-source="robot"',client.get('/login').text)
+        self.assertIn('data-camera-source="browser"',client.get('/login').text)
 
     def test_local_face_unknown_does_not_create_session(self):
         import cv2

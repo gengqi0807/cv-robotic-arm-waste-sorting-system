@@ -7,15 +7,16 @@
   <title>手势识别测试 | 智能分拣管理</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
 </head>
-<body data-page="gesture-test">
+<body data-page="gesture-test" data-device-control="{{ 'true' if g.web_user and g.web_user.role == 'operator' and not g.web_context.local_only else 'false' }}">
   <div class="app-shell">
     {% set sidebar_label = "手势测试" %}
     {% include "_sidebar.html" %}
     <main class="main-content">
       <header class="page-header">
         <div><p class="eyebrow">视觉交互 / 本机摄像头</p><h1>静态手势测试</h1></div>
-        <span class="source-badge">测试模式 · 不控制机械臂</span>
+        <span class="source-badge">默认测试 · 可手动启用设备控制</span>
       </header>
       <div class="gesture-test-grid">
         <section class="gesture-camera-card" aria-labelledby="gesture-camera-title">
@@ -38,7 +39,10 @@
             <span id="gesture-result-confidence" class="muted">—</span>
             <span class="gesture-result-label">配置映射</span>
             <strong id="gesture-result-intent">—</strong>
-            <span id="gesture-result-safety" class="gesture-safety-note">仅显示识别与映射，不执行启动、确认或任务命令。</span>
+            <span id="gesture-result-safety" class="gesture-safety-note">设备控制默认关闭，需操作员登录并手动启用。</span>
+            <strong id="gesture-selected-feature">连续分拣</strong>
+            <label><input id="gesture-control-enable" type="checkbox" {% if not g.web_user or g.web_user.role != 'operator' or g.web_context.local_only %}disabled{% endif %}>启用真实设备控制</label>
+            <span id="gesture-control-message" role="status">拇指切换功能 → 张掌确认 → 10 秒内握拳启动。</span>
           </div>
           <div class="gesture-map-list" aria-label="手势映射">
             <div><span>👍 拇指向上</span><strong>上一功能</strong></div>
@@ -46,7 +50,7 @@
             <div><span>🖐 五指张开</span><strong>确认</strong></div>
             <div><span>✊ 握拳</span><strong>启动</strong></div>
           </div>
-          <p class="muted gesture-model-note">未达到置信度阈值、无人手或画面中出现多只手时显示“未识别”。手掌对应的确认和握拳对应的启动当前仅用于测试反馈。</p>
+          <p class="muted gesture-model-note">保持单手稳定；同一手势持续保持只触发一次。切换功能、停止识别会取消确认。手势不能代替实体急停，本机测试登录不能控制设备。</p>
         </section>
       </div>
     </main>

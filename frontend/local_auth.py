@@ -86,7 +86,7 @@ def register_local_auth(app):
             app.logger.warning('本机人脸模型不可用: %s',type(error).__name__)
             return jsonify(error='本机人脸模型不可用，请检查 data/faces 和 OpenCV 依赖。'),503
         if identifier is None:
-            return jsonify(authorized=False,message='请保持单张人脸清晰可见。'),422
+            return jsonify(authorized=False,message='请保证画面中只有一张清晰、大小合适的有效人脸。'),422
         if identifier not in ACCOUNTS or distance is None or not np.isfinite(distance) or distance >= .45:
             return jsonify(authorized=False,message='未匹配到登记人员。'),401
         name, role, role_name = ACCOUNTS[identifier]
