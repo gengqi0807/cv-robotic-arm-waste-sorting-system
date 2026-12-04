@@ -99,13 +99,13 @@ def stop_process(process):
             process.wait(timeout=3)
 
 
-def main():
+def main(argv=None, stop_event=None):
     parser = argparse.ArgumentParser(description='PC端 MediaMTX + FFmpeg；Ctrl+C停止两个子进程')
     parser.add_argument('--pc-ip', default='192.168.137.101')
     parser.add_argument('--robot-ip', default='192.168.137.100')
     parser.add_argument('--fps', type=int, default=15, choices=range(1, 31))
     parser.add_argument('--check-only', action='store_true', help='只检查工具文件与配置，不启动任何服务')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     pc_ip, robot_ip = validate_address(args.pc_ip), validate_address(args.robot_ip)
     load_env()
     media = locate('mediamtx', os.environ.get('MEDIAMTX_EXE'))
@@ -127,8 +127,9 @@ def main():
     runtime.mkdir(parents=True, exist_ok=True)
     config_path = runtime / 'mediamtx.generated.yml'
     config_path.write_text(config, encoding='utf8')
-    stopped = threading.Event()
-    signal.signal(signal.SIGINT, lambda *_: stopped.set())
+    stopped = stop_event if stop_event is not None else threading.Event()
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, lambda *_: stopped.set())
     media_process = encoder = None
     creation_flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
     try:
