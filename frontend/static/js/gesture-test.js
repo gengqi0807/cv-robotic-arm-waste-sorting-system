@@ -1,0 +1,156 @@
+(() => {
+  const video = document.getElementById('gesture-camera');
+  const placeholder = document.getElementById('gesture-camera-placeholder');
+  const startButton = document.getElementById('gesture-camera-start');
+  const stopButton = document.getElementById('gesture-camera-stop');
+  const cameraState = document.getElementById('gesture-camera-state');
+  const errorBox = document.getElementById('gesture-test-error');
+  const name = document.getElementById('gesture-result-name');
+  const confidence = document.getElementById('gesture-result-confidence');
+  const intent = document.getElementById('gesture-result-intent');
+  const mapping = {
+    previous_feature: '上一功能', next_feature: '下一功能',
+    confirm: '确认（测试映射）', start: '启动（测试映射）',
+  };
+  let stream;
+  let active = false;
+  let timer;
+  let aborter;
+  let generation = 0;
+  let stableLabel = null;
+  let stableCount = 0;
+
+  function stop(message = '测试已停止') {
+    active = false;
+    generation++;
+    clearTimeout(timer);
+    aborter?.abort();
+    aborter = null;
+    stream?.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    video.hidden = true;
+    placeholder.hidden = false;
+    startButton.disabled = false;
+    stopButton.disabled = true;
+    cameraState.textContent = message;
+    name.textContent = '测试已停止';
+    confidence.textContent = '—';
+    intent.textContent = '—';
+    stableLabel = null;
+    stableCount = 0;
+  }
+
+  async function encodeFrame() {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.75));
+  }
+
+  async function poll(current) {
+    if (!active || current !== generation) return;
+    if (!video.videoWidth || !video.videoHeight) {
+      timer = setTimeout(() => poll(current), 200);
+      return;
+    }
+    const controller = new AbortController();
+    aborter = controller;
+    const timeout = setTimeout(() => controller.abort(), 65000);
+    try {
+      const blob = await encodeFrame();
+      if (!blob || blob.size > 1024 * 1024) throw new Error('当前画面压缩失败或超过 1 MB。');
+      if (!active || current !== generation) return;
+      const response = await fetch('/api/gesture/recognize', {
+        method: 'POST', headers: {'Content-Type': 'image/jpeg'}, body: blob,
+        cache: 'no-store', signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!active || current !== generation) return;
+      if (!response.ok) throw new Error(result.error || '手势识别服务不可用。');
+      cameraState.textContent = '识别中';
+      const label = result.gesture === 'unknown' ? null : result.gesture;
+      stableCount = label && label === stableLabel ? stableCount + 1 : label ? 1 : 0;
+      stableLabel = label;
+      if (label && stableCount >= 2) {
+        name.textContent = `${result.gesture_name}（${label}）`;
+        confidence.textContent = `置信度 ${(Number(result.confidence) * 100).toFixed(1)}% · ${result.inference_ms} ms`;
+        intent.textContent = mapping[result.intent] || '无操作映射';
+      } else if (label) {
+        name.textContent = `确认中：${result.gesture_name}`;
+        confidence.textContent = '请保持手势稳定';
+        intent.textContent = '—';
+      } else {
+        name.textContent = result.hands ? '未稳定识别' : '未检测到手';
+        confidence.textContent = result.candidate
+          ? `候选：${result.candidate} · ${(Number(result.confidence) * 100).toFixed(1)}%`
+          : '请在画面中保持单手静止';
+        intent.textContent = '—';
+      }
+      errorBox.hidden = true;
+    } catch (error) {
+      if (!active || current !== generation) return;
+      errorBox.textContent = error.name === 'AbortError' ? '识别请求超时，请重新开启测试。' : error.message;
+      errorBox.hidden = false;
+      stop('识别服务异常');
+      return;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (active && current === generation) timer = setTimeout(() => poll(current), 500);
+  }
+
+  async function start() {
+    if (startButton.disabled || active) return;
+    const current = ++generation;
+    errorBox.hidden = true;
+    name.textContent = '等待识别';
+    confidence.textContent = '—';
+    intent.textContent = '—';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      errorBox.textContent = '请使用 HTTPS 或 localhost/127.0.0.1 页面访问电脑摄像头。';
+      errorBox.hidden = false;
+      return;
+    }
+    startButton.disabled = true;
+    stopButton.disabled = false;
+    cameraState.textContent = '等待浏览器摄像头授权';
+    try {
+      const camera = await navigator.mediaDevices.getUserMedia({audio: false,
+        video: {facingMode: 'user', width: {ideal: 640}, height: {ideal: 480}}});
+      if (current !== generation || document.hidden) {
+        camera.getTracks().forEach(track => track.stop());
+        if (current === generation) stop('页面已隐藏');
+        return;
+      }
+      stream = camera;
+      video.srcObject = camera;
+      video.hidden = false;
+      placeholder.hidden = true;
+      await video.play();
+      if (current !== generation) return;
+      active = true;
+      stopButton.disabled = false;
+      cameraState.textContent = '模型加载中，请保持单手静止';
+      for (const track of camera.getVideoTracks()) track.addEventListener('ended', () => {
+        if (stream === camera) stop('摄像头已断开');
+      });
+      poll(current);
+    } catch (error) {
+      if (current !== generation) return;
+      stop('摄像头未开启');
+      const reasons = {NotAllowedError: '请在浏览器中允许使用电脑摄像头。',
+        NotFoundError: '未找到可用电脑摄像头。', NotReadableError: '电脑摄像头可能正被其他程序占用。'};
+      errorBox.textContent = reasons[error.name] || `无法开启电脑摄像头：${error.message}`;
+      errorBox.hidden = false;
+    }
+  }
+
+  startButton.addEventListener('click', start);
+  stopButton.addEventListener('click', () => stop());
+  window.addEventListener('pagehide', () => stop('页面已关闭'));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop('页面已隐藏'); });
+  start();
+})();

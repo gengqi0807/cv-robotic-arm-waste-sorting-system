@@ -36,9 +36,9 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-前端 `.env` 使用 `BACKEND_URL=http://127.0.0.1:5002`。后端 `.env` 启用 `WEB_AUTH_REQUIRED=1`、`FACE_IMAGE_LOGIN_ENABLED=1`、`FACE_THRESHOLD=0.45`；数据库填 `web_api/backend/db/config.ini`。两份配置独立，不公开令牌、密码或特征。
+前端 `.env` 使用 `BACKEND_URL=http://127.0.0.1:5002`。后端 `.env` 启用 `WEB_AUTH_REQUIRED=1`、`FACE_IMAGE_LOGIN_ENABLED=1`、`FACE_THRESHOLD=0.45`，并默认 `FACE_CAMERA_SOURCE=robot`；电脑临时人脸测试可显式改为 `browser`。数据库填 `web_api/backend/db/config.ini`。两份配置独立，不公开令牌、密码或特征。
 
-打开 **http://127.0.0.1:5000/login**，页面自动开启摄像头，授权后约 1 秒开始自动识别，无需手动拍照。识别请求逐次执行，每次处理完成后约 1 秒重试，30 秒未识别则停止并提供重新开启。每次上传单张 JPEG，后端内存处理、不保存照片。识别成功后显示姓名和中文身份，约 1.4 秒后跳转；登录后的页面持续显示当前姓名与身份。普通局域网 HTTP 页面通常不能访问浏览器摄像头，需 localhost/127.0.0.1 或 HTTPS。
+打开 **http://127.0.0.1:5000/login**，默认从机械臂人脸观察位自动识别，无需开启电脑摄像头。登录成功显示姓名和身份，再进入角色页。明确将 `FACE_CAMERA_SOURCE=browser` 时，登录页改用电脑摄像头。
 
 | 账号 | 角色 | 登录后页面 |
 |---|---|---|
@@ -46,6 +46,8 @@ python app.py
 | zuo-yiwei（左逸伟） | maintainer | 设备维护 |
 | liu-tianyue（刘天悦） | operator | 分拣工作台 |
 | fei-xianghong（费翔鸿） | operator | 分拣工作台 |
+
+登录后可进入「手势测试」页面，使用电脑摄像头。测试页只显示识别结果和映射，不发送任务命令；拇指上/下映射上一/下一功能，张掌映射确认，握拳映射启动。
 
 YuNet 检测 + SFace INT8 特征匹配；0.45 是余弦距离阈值，越小越相似。没有活体检测。无脸、多脸、陌生人不应获得会话。模型加载及接口测试不能代替真人准确率测试。重新采集见 [PHOTO_GUIDE.md](PHOTO_GUIDE.md)，其中命令从 RobotArm-a/web_api 执行。
 
@@ -63,7 +65,7 @@ YuNet 检测 + SFace INT8 特征匹配；0.45 是余弦距离阈值，越小越�
 python tools/start_video.py --pc-ip 192.168.137.101 --robot-ip 192.168.137.100
 ```
 
-网页切换「接口联调」，支持 WebRTC/JPEG 及重连。任务视频来自机械臂摄像头；登录用的是电脑摄像头。保留记录查询、统计、任务与课程演示 UI；表情互动仍含模拟接口，不能视为真实表情动作已完成。
+网页切换「接口联调」，支持 WebRTC/JPEG 及重连。任务视频与默认人脸登录使用机械臂摄像头；手势测试使用电脑摄像头。保留记录查询、统计、任务与课程演示 UI；表情互动仍含模拟接口，不能视为真实表情动作已完成。
 
 `arm/` 是历史快照，实机使用独立 RobotArm-a，勿跨版本覆盖控制、标定和模型。
 
@@ -71,7 +73,7 @@ python tools/start_video.py --pc-ip 192.168.137.101 --robot-ip 192.168.137.100
 
 ```powershell
 python -m unittest discover -s tests -v
-node --test tests/webrtc-player.test.cjs tests/login.test.cjs
+node --test tests/webrtc-player.test.cjs tests/login.test.cjs tests/gesture-test.test.cjs
 ```
 
 测试默认从相邻 RobotArm-a/web_api 导入业务源码，可用 `ROBOT_WEB_API_ROOT` 指定。普通 `python app.py` 可独立部署，仅需 Flask 和远程 API。
@@ -81,3 +83,9 @@ node --test tests/webrtc-player.test.cjs tests/login.test.cjs
 实机流程已改为：启动 API → 机器人复用叠罗汉 ready → 到位验证 → 自动人脸认证 → 操作员显式启动 → 返回分拣观察位。启动不自动抓取。Linux API 使用 `bash web_api/run_robot_api.sh`，机器人在 ros-arm-env 使用 `bash start_authenticated_robot.sh`；电脑前端 BACKEND_URL 指向机械臂 5002。详见 RobotArm-a/启动认证与观察位说明.md。
 
 部署模式从机械臂相机认证，登录页不打开电脑摄像头；本机临时测试仍用 `python run_backend.py` 和 browser 相机配置，不会驱动机械臂。
+
+## 本机手势测试（2026-12-04）
+
+人脸默认使用机械臂摄像头，手势测试使用电脑浏览器摄像头。正常登录后访问 http://127.0.0.1:5000/gesture-test，允许摄像头，保持单手稳定。模型在业务后端推理，两帧稳定后显示配置映射。首次模型加载可能需要几十秒。无手、多手或低置信度不显示操作。
+
+当前只显示映射，不发送实际任务命令、不切换任务功能。若要单独联调电脑相机而设备尚未就绪，可使用已有密码/工牌备用认证后进入页面；不需要为了测试而关闭认证。API 若运行在机械臂上需同步 web_api 后端修改，并在其 API 独立环境安装 backend/requirements-gesture.txt。Linux ARM64 的 MediaPipe 运行与真人手势准确率尚待实测。

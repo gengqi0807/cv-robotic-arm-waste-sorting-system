@@ -189,7 +189,8 @@ class WebAccessTests(unittest.TestCase):
         from werkzeug.test import Client
 
         backend = create_backend({'TESTING': True, 'WEB_AUTH_REQUIRED': True,
-                                  'FACE_IMAGE_LOGIN_ENABLED': True, 'FACE_THRESHOLD': '0.45'},
+                                  'FACE_IMAGE_LOGIN_ENABLED': True, 'FACE_CAMERA_SOURCE': 'browser',
+                                  'FACE_THRESHOLD': '0.45'},
                                  lambda: WebConnection(self.database))
         def forward(method, path, headers, body=b'', query=b''):
             return Client(backend, use_cookies=False).open(path, method=method, headers=headers,
@@ -209,6 +210,7 @@ class WebAccessTests(unittest.TestCase):
             self.assertEqual(response.json['role_name'], '操作员')
             self.assertIn('HttpOnly', response.headers['Set-Cookie'])
             self.assertEqual(client.get('/tasks').status_code, 200)
+            self.assertEqual(client.get('/gesture-test').status_code, 200)
             self.assertIn('费翔鸿', client.get('/tasks').get_data(as_text=True))
             self.assertEqual(client.get('/api/web/context').json['user']['name'], '费翔鸿')
             self.assertEqual(client.get('/api/video/config', base_url='http://localhost').status_code, 200)
@@ -259,3 +261,48 @@ class WebAccessTests(unittest.TestCase):
         self.assertNotEqual(new_boot['boot_id'], boot['boot_id'])
         self.assertFalse(self.app.extensions['robot_bridge']['auth_pose_ready'])
         self.assertEqual(board.get('/api/robot/poll', headers=headers).json['commands'], [])
+
+    def test_static_gesture_maps_are_report_only_and_login_required(self):
+        import cv2
+        import numpy as np
+        photo = cv2.imencode('.jpg', np.zeros((120, 160, 3), dtype=np.uint8))[1].tobytes()
+        guest = self.app.test_client()
+        self.assertEqual(guest.post('/api/gesture/recognize', data=photo,
+                                    content_type='image/jpeg').status_code, 401)
+        self.login('operator')
+        samples = [
+            ('thumb_up', 'previous_feature'), ('thumb_down', 'next_feature'),
+            ('palm', 'confirm'), ('fist', 'start'), ('ok', None),
+        ]
+        with patch('backend.gesture_recognition.StaticGestureRecognizer') as cls:
+            cls.return_value.recognize.side_effect = [
+                {'gesture': label, 'gesture_name': label, 'confidence': 0.93,
+                 'reason': 'RECOGNIZED', 'hands': 1, 'inference_ms': 8.0}
+                for label, _ in samples
+            ]
+            for label, expected in samples:
+                response = self.client.post('/api/gesture/recognize', data=photo,
+                                            content_type='image/jpeg',
+                                            headers={'Origin': 'http://localhost'})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json['gesture'], label)
+                self.assertEqual(response.json['intent'], expected)
+                self.assertFalse(response.json['actions_bound'])
+                self.assertTrue(response.json['test_mode'])
+            cls.return_value.recognize.assert_called()
+        self.assertEqual(self.app.extensions['robot_bridge']['commands'], [])
+        self.assertEqual(self.database.rows, {})
+        self.assertEqual(self.database.expression_results, [])
+        self.assertEqual(self.client.post('/api/gesture/recognize', data=photo,
+                         content_type='image/jpeg', headers={'Origin': 'http://other.example'}).status_code, 403)
+        self.assertEqual(self.client.post('/api/gesture/recognize', json={}).status_code, 415)
+        self.assertEqual(self.client.post('/api/gesture/recognize', data=b'bad',
+                         content_type='image/jpeg').status_code, 400)
+        self.assertEqual(self.client.post('/api/gesture/recognize', data=b'x'*(1024*1024+1),
+                         content_type='image/jpeg').status_code, 413)
+
+    def test_robot_camera_default_disables_browser_face_upload(self):
+        self.app.config.update(FACE_CAMERA_SOURCE='robot', FACE_IMAGE_LOGIN_ENABLED=True)
+        self.assertEqual(self.client.get('/api/web/context').json['face_camera_source'], 'robot')
+        self.assertEqual(self.client.post('/api/auth/face/image').status_code, 409)
+        self.assertIn('data-camera-source="robot"', self.client.get('/login').get_data(as_text=True))
