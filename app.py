@@ -47,4 +47,34 @@ def __getattr__(name):
 
 
 if __name__ == "__main__":
-    run(create_frontend())
+    import argparse
+    import socket
+    import threading
+    parser = argparse.ArgumentParser(description='电脑前端；--video 同时启动实时视频服务')
+    parser.add_argument('--video', action='store_true')
+    parser.add_argument('--pc-ip', help='留空时按到机械臂的路由自动选择电脑 IP')
+    parser.add_argument('--robot-ip', default='192.168.137.100')
+    args = parser.parse_args()
+    frontend = create_frontend()
+    stopped = threading.Event()
+    worker = None
+    if args.video:
+        from tools.start_video import main as start_video
+        pc_ip = args.pc_ip
+        if not pc_ip:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
+                route.connect((args.robot_ip, 5001))
+                pc_ip = route.getsockname()[0]
+        def video_worker():
+            try:
+                start_video(['--pc-ip', pc_ip, '--robot-ip', args.robot_ip], stop_event=stopped)
+            except Exception as error:
+                print('[视频启动失败] %s；网页继续运行。' % error, flush=True)
+        worker = threading.Thread(target=video_worker, name='video-services')
+        worker.start()
+    try:
+        run(frontend)
+    finally:
+        stopped.set()
+        if worker is not None:
+            worker.join(timeout=18)
