@@ -38,6 +38,9 @@ async function setup(fetch, permissionError, robotMode = false) {
     clearTimeout(id) { timers.delete(id); }});
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../frontend/static/js/login.js'), 'utf8'), context);
   await tick();
+  assert.equal(cameraCalls, 0);
+  elements.get('camera-open').listeners.click();
+  await tick();
   return {elements, timers, navigations, window, document, cameraCalls: () => cameraCalls, stopped: () => stopped,
     async run(delay) {
       const entry = [...timers].find(([, value]) => value.delay === delay);
@@ -109,31 +112,15 @@ test('server failure stops auto capture; hidden page releases camera', async () 
   assert.equal(env.stopped(), 2);
 });
 
-test('robot mode uses ready robot camera without opening the PC camera', async () => {
-  let attempts = 0;
-  const env = await setup(async (url) => {
-    assert.equal(url, '/api/auth/face/device');
-    attempts++;
-    return response(200, {authorized:true, name:'耿绮', role:'manager'});
-  }, undefined, true);
-  assert.equal(env.cameraCalls(), 0);
-  await env.run(1000);
-  assert.match(env.elements.get('face-success').textContent, /耿绮 · 班组长/);
-  await env.run(1400);
-  assert.deepEqual(env.navigations, ['/stats']);
-});
-
-test('robot unavailable falls back to PC camera and local-only login', async () => {
+test('even a robot-configured page opens only the PC camera after button click', async () => {
   const calls=[];
   const env=await setup(async url=>{
     calls.push(url);
-    if(calls.length===1)return response(409,{error:'设备未连接'});
     return response(200,{authorized:true,name:'耿绮',role:'manager',local_only:true});
   },undefined,true);
-  await env.run(1000);
   assert.equal(env.cameraCalls(),1);
   await env.run(1000);
-  assert.deepEqual(calls,['/api/auth/face/device','/api/local/auth/face/image']);
+  assert.deepEqual(calls,['/api/local/auth/face/image']);
   await env.run(1400);
   assert.deepEqual(env.navigations,['/gesture-test']);
 });

@@ -140,13 +140,7 @@ def create_app(backend_request=None, *, backend_url=None):
             if g.web_context.get('local_only'):
                 return redirect(url_for('gesture_test_page'))
             return redirect(url_for(ROLE_HOME[g.web_user["role"]]))
-        if g.web_context.get('face_camera_source') == 'robot':
-            try:
-                preview = backend_request('GET','/api/auth/face/preview',Headers())
-                if preview.status_code != 200:
-                    g.web_context = {**g.web_context, 'face_camera_source':'browser', 'local_only':True}
-            except BackendUnavailable:
-                g.web_context = {**g.web_context, 'face_camera_source':'browser', 'local_only':True}
+        g.web_context = {**g.web_context, 'face_camera_source':'browser', 'local_only':True}
         return render_template("login.html")
 
     @app.get('/api/video/config')

@@ -8,6 +8,28 @@
   const name = document.getElementById('gesture-result-name');
   const confidence = document.getElementById('gesture-result-confidence');
   const intent = document.getElementById('gesture-result-intent');
+  const enable = document.getElementById('gesture-control-enable');
+  const gestureControl = window.GestureControl ? new window.GestureControl(async index => {
+    const response = await fetch('/api/tasks/state', {cache:'no-store'});
+    const state = await response.json();
+    if (!response.ok || !state.device_online || state.is_busy || !['idle','finished'].includes(state.task_state) || state.robot_state !== 'idle') {
+      throw new Error(state.error || '设备未空闲或未连接');
+    }
+    const url = index < 2 ? '/api/tasks/control' : '/api/tasks/action';
+    const payload = index < 2 ? {command:'start',task_mode:index === 0 ? 'continuous':'single',request_id:crypto.randomUUID()} :
+      {action:index === 2 ? 'stack':'carry',args:{}};
+    const sent = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const result = await sent.json();
+    if (!sent.ok || !result.accepted) throw new Error(result.error || result.message || '命令未接受');
+  }, (control, message) => {
+    document.getElementById('gesture-selected-feature').textContent = control.features[control.index];
+    document.getElementById('gesture-control-message').textContent = message;
+  }) : null;
+  enable?.addEventListener('change', () => {
+    gestureControl.reset();
+    gestureControl.enabled = enable.checked && !enable.disabled;
+    document.getElementById('gesture-control-message').textContent = gestureControl.enabled ? '控制已启用，请先张掌确认。' : '设备控制已关闭。';
+  });
   const mapping = {
     previous_feature: '上一功能', next_feature: '下一功能',
     confirm: '确认（测试映射）', start: '启动（测试映射）',
@@ -39,6 +61,7 @@
     intent.textContent = '—';
     stableLabel = null;
     stableCount = 0;
+    gestureControl?.reset();
   }
 
   async function encodeFrame() {
@@ -78,11 +101,13 @@
         name.textContent = `${result.gesture_name}（${label}）`;
         confidence.textContent = `置信度 ${(Number(result.confidence) * 100).toFixed(1)}% · ${result.inference_ms} ms`;
         intent.textContent = mapping[result.intent] || '无操作映射';
+        await gestureControl?.accept(result.intent);
       } else if (label) {
         name.textContent = `确认中：${result.gesture_name}`;
         confidence.textContent = '请保持手势稳定';
         intent.textContent = '—';
       } else {
+        await gestureControl?.accept(null);
         name.textContent = result.hands ? '未稳定识别' : '未检测到手';
         confidence.textContent = result.candidate
           ? `候选：${result.candidate} · ${(Number(result.confidence) * 100).toFixed(1)}%`
