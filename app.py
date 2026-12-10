@@ -1,10 +1,10 @@
-"""Frontend entry point; backend and face models live in RobotArm-a."""
+"""PC frontend and business API; robot runs ROS, camera and motion only."""
 import os
 from pathlib import Path
 import sys
 
 # Keep the historical create_app factory for integration tests and diagnostics.
-# Running app.py serves only the frontend; all /api calls go to BACKEND_URL.
+# By default app.py serves both frontend and business API on port 5000.
 api_root = Path(os.environ.get('ROBOT_WEB_API_ROOT',
     str(Path(__file__).resolve().parent.parent / 'robotic-arm/RobotArm-a/web_api')))
 if api_root.is_dir() and not Path(__file__).with_name('backend').is_dir():
@@ -27,14 +27,14 @@ def create_app(test_config=None, connection_factory=None):
         )
 
     frontend = create_frontend(local_request)
+    backend.config.setdefault('GESTURE_CONFIDENCE_THRESHOLD', frontend.config['GESTURE_CONFIDENCE_THRESHOLD'])
     frontend.config = backend.config
 
     def dispatch(environ, start_response):
-        local_api = (environ['PATH_INFO'] in ('/api/video/config', '/api/gesture/recognize')
-                     or environ['PATH_INFO'].startswith('/api/local/'))
-        service = backend_api if environ["PATH_INFO"].startswith("/api/") and not local_api else frontend.wsgi_app
-        return service(environ, start_response)
+        # All browser APIs pass the same local-session guard before backend dispatch.
+        return frontend.wsgi_app(environ, start_response)
 
+    backend.extensions['gesture_frontend'] = frontend
     backend.wsgi_app = dispatch
     return backend
 
@@ -52,11 +52,14 @@ if __name__ == "__main__":
     import threading
     parser = argparse.ArgumentParser(description='电脑前端；--video 同时启动实时视频服务')
     parser.add_argument('--video', action='store_true')
-    parser.add_argument('--with-backend', action='store_true', help='电脑同时运行业务 API，由电脑访问 MySQL')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--with-backend', dest='with_backend', action='store_true', help='电脑运行业务 API（默认），由电脑访问 MySQL')
+    mode.add_argument('--frontend-only', dest='with_backend', action='store_false', help='仅页面代理模式，需要另外启动业务 API')
+    parser.set_defaults(with_backend=True)
     parser.add_argument('--pc-ip', help='留空时按到机械臂的路由自动选择电脑 IP')
     parser.add_argument('--robot-ip', default='192.168.137.100')
     args = parser.parse_args()
-    frontend = create_app({'FACE_CAMERA_SOURCE':'browser'}) if args.with_backend else create_frontend()
+    frontend = create_app({'FACE_CAMERA_SOURCE':'robot'}) if args.with_backend else create_frontend()
     stopped = threading.Event()
     worker = None
     if args.video:

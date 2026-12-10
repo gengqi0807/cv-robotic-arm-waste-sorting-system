@@ -1,5 +1,23 @@
 (() => {
   const video = document.getElementById('gesture-camera');
+  const overlay = document.getElementById('gesture-landmarks');
+  const edges = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+  function drawHands(hands = []) {
+    if (!overlay) return;
+    overlay.width = video.videoWidth || 640;
+    overlay.height = video.videoHeight || 480;
+    const ctx = overlay.getContext('2d');
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    overlay.hidden = !hands.length;
+    for (const hand of hands) {
+      if (hand.length !== 21) continue;
+      const points = hand.map(p => [p[0] * overlay.width, p[1] * overlay.height]);
+      ctx.strokeStyle = '#55efb1'; ctx.lineWidth = 3;
+      for (const [a,b] of edges) { ctx.beginPath(); ctx.moveTo(...points[a]); ctx.lineTo(...points[b]); ctx.stroke(); }
+      ctx.fillStyle = '#ffd166';
+      for (const [x,y] of points) { ctx.beginPath(); ctx.arc(x,y,4,0,Math.PI*2); ctx.fill(); }
+    }
+  }
   const placeholder = document.getElementById('gesture-camera-placeholder');
   const startButton = document.getElementById('gesture-camera-start');
   const stopButton = document.getElementById('gesture-camera-stop');
@@ -52,6 +70,7 @@
     stream = null;
     video.srcObject = null;
     video.hidden = true;
+    drawHands();
     placeholder.hidden = false;
     startButton.disabled = false;
     stopButton.disabled = true;
@@ -93,7 +112,8 @@
       const result = await response.json();
       if (!active || current !== generation) return;
       if (!response.ok) throw new Error(result.error || '手势识别服务不可用。');
-      cameraState.textContent = '识别中';
+      drawHands(result.landmarks);
+      cameraState.textContent = result.hands ? '识别中 · 已检测到手部关节' : '识别中 · 等待手部进入画面';
       const label = result.gesture === 'unknown' ? null : result.gesture;
       stableCount = label && label === stableLabel ? stableCount + 1 : label ? 1 : 0;
       stableLabel = label;
@@ -158,7 +178,7 @@
       if (current !== generation) return;
       active = true;
       stopButton.disabled = false;
-      cameraState.textContent = '模型加载中，请保持单手静止';
+      cameraState.textContent = '识别已启动，请保持单手静止';
       for (const track of camera.getVideoTracks()) track.addEventListener('ended', () => {
         if (stream === camera) stop('摄像头已断开');
       });

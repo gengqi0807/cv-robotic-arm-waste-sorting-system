@@ -3,15 +3,14 @@
   const select = (id) => document.getElementById(id);
   const message = select('login-message');
   const faceForm = select('face-form');
-  const passwordForm = select('password-form');
   const preview = select('face-preview');
   const open = select('camera-open');
   const close = select('camera-close');
   const upload = select('face-upload');
   const status = select('camera-status');
   const success = select('face-success');
-  let robotMode = false;
-  let localAuth = true;
+  let robotMode = faceForm?.dataset.cameraSource === 'robot';
+  let localAuth = faceForm?.dataset.localAuth === 'true';
   const robotPreview = select('robot-face-preview');
   let stream;
   let generation = 0;
@@ -50,7 +49,6 @@
     target.textContent = `${byFace ? '人脸识别成功' : '登录成功'}：${result.name || result.operator_id} · ${result.role_name || roles[result.role] || result.role}，正在进入系统…`;
     target.hidden = false;
     showStatus(result.local_only ? '本机身份已确认，可进行手势测试' : '身份已确认');
-    passwordForm.querySelector('button[type="submit"]').disabled = true;
     if (upload) upload.disabled = true;
     redirectTimer = setTimeout(() => window.location.assign(result.local_only ? '/gesture-test' : (homes[result.role] || '/records')), 1400);
   }
@@ -78,7 +76,7 @@
     if (generation !== current || (!robotMode && !stream) || recognized) return;
     if (Date.now() - startedAt >= 30000) {
       stopCamera();
-      showStatus('暂未识别到登记人员，已关闭摄像头。请调整光线后重新开启，或使用密码登录。');
+      showStatus('暂未识别到登记人员，已关闭摄像头。请调整光线后重新开启。');
       return;
     }
     if (!robotMode && (!preview.videoWidth || !preview.videoHeight)) {
@@ -101,7 +99,6 @@
       if (generation !== current) return;
       if (response.ok && result.authorized) { accepted(result, true); return; }
       if (response.status === 409) {
-        if (robotMode) { robotMode = false; localAuth = true; stopCamera(); startCamera(); return; }
         showStatus(result.error || '等待机械臂到达人脸观察位…');
       } else if (response.status === 422 || response.status === 401) {
         showStatus(response.status === 422 ? (result.message || '请让单张人脸清晰出现在镜头中，正在继续识别…') : '暂未匹配到登记人员，请正对镜头，正在重试…');
@@ -167,23 +164,6 @@
       showStatus('摄像头未开启');
     }
   }
-  passwordForm.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (recognized) return;
-    stopCamera();
-    const button = passwordForm.querySelector('button[type="submit"]');
-    if (button.disabled) return;
-    button.disabled = true;
-    const controller = new AbortController();
-    requestController = controller;
-    try {
-      const {response, result} = await login('/api/auth/password', {
-        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(passwordForm)))}, controller);
-      if (!response.ok || !result.authorized) throw new Error(result.error || '登录失败，请检查凭据。');
-      accepted(result, false);
-    } catch (error) { showError(error); }
-    finally { button.disabled = recognized; }
-  });
   if (faceForm) {
     open.addEventListener('click', startCamera);
     close.addEventListener('click', () => { stopCamera(); showStatus('自动识别已关闭'); });
@@ -202,7 +182,7 @@
         bitmap = await createImageBitmap(file);
         const body = await encode(bitmap, bitmap.width, bitmap.height);
         body.append('terminal_id', 'web-image');
-        const {response, result} = await login('/api/local/auth/face/image', {body}, controller);
+        const {response, result} = await login(localAuth ? '/api/local/auth/face/image' : '/api/auth/face/image', {body}, controller);
         if (generation !== current) return;
         if (!response.ok || !result.authorized) throw new Error(result.message || result.error || '未匹配到登记人员。');
         accepted(result, true);

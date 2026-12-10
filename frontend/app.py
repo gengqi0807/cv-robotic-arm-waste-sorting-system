@@ -140,7 +140,9 @@ def create_app(backend_request=None, *, backend_url=None):
             if g.web_context.get('local_only'):
                 return redirect(url_for('gesture_test_page'))
             return redirect(url_for(ROLE_HOME[g.web_user["role"]]))
-        g.web_context = {**g.web_context, 'face_camera_source':'browser', 'local_only':True}
+        offline = g.web_context.get('local_only', False)
+        g.web_context = {**g.web_context, 'face_image_login_enabled': True,
+                         'face_camera_source': 'browser' if offline else 'robot'}
         return render_template("login.html")
 
     @app.get('/api/video/config')
@@ -194,13 +196,22 @@ def create_app(backend_request=None, *, backend_url=None):
         origin = request.headers.get("Origin")
         if request.method in {"POST", "DELETE"} and origin and origin.rstrip("/") != request.host_url.rstrip("/"):
             return jsonify(error="跨来源请求已拒绝。"), 403
+        if api_path == 'auth/logout' and request.method == 'POST':
+            # Clear both browser identities, even when the remote API is offline.
+            if not local_user() or request.cookies.get('sorting_session'):
+                try:
+                    backend_request('POST', '/api/auth/logout', request_headers(API_HEADERS),
+                                    request.get_data(), request.query_string)
+                except BackendUnavailable:
+                    app.logger.warning('Remote logout unavailable; browser session cleared')
+            response = jsonify(logged_out=True) if request.is_json else redirect('/login')
+            response.delete_cookie('sorting_local_session', httponly=True, samesite='Lax')
+            response.delete_cookie('sorting_session', httponly=True, samesite='Lax')
+            response.headers['Cache-Control'] = 'no-store'
+            return response
         if local_user():
             if api_path == 'web/context':
                 return jsonify(view_context())
-            if api_path == 'auth/logout':
-                response = redirect('/login')
-                response.delete_cookie('sorting_local_session')
-                return response
             return jsonify(error='本机测试登录仅用于本机识别；请连接设备并重新认证后操作。',local_only=True),409
         return backend_request(request.method, f"/api/{api_path}", request_headers(API_HEADERS),
                                request.get_data(), request.query_string)

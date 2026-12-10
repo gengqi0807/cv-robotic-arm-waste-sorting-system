@@ -19,6 +19,8 @@ class StandaloneTests(unittest.TestCase):
         page=client.get('/login')
         self.assertEqual(page.status_code,200)
         self.assertIn('data-camera-source="browser"',page.text)
+        self.assertIn('id="camera-open"',page.text)
+        self.assertNotIn('id="password-form"',page.text)
         model=Mock()
         model.predict.return_value=('geng-qi',.1)
         app.extensions['local_face_recognizer']=model
@@ -42,7 +44,8 @@ class StandaloneTests(unittest.TestCase):
                 return Response('{"user":null,"auth_required":true,"face_image_login_enabled":true,"face_camera_source":"robot"}',mimetype='application/json')
             return Response(b'image',mimetype='image/jpeg')
         client=create_app(remote).test_client()
-        self.assertIn('data-camera-source="browser"',client.get('/login').text)
+        self.assertIn('data-camera-source="robot"',client.get('/login').text)
+        self.assertNotIn('id="password-form"',client.get('/login').text)
 
     def test_local_face_unknown_does_not_create_session(self):
         import cv2
@@ -56,3 +59,38 @@ class StandaloneTests(unittest.TestCase):
             result=client.post('/api/local/auth/face/image',data={'image':(io.BytesIO(raw),'face.jpg')})
             self.assertEqual(result.status_code,expected)
             self.assertNotIn('Set-Cookie',result.headers)
+
+
+class CombinedSessionTests(unittest.TestCase):
+    def setUp(self):
+        import cv2
+        import numpy as np
+        from app import create_app as combined_app
+        self.app = combined_app({'TESTING':True, 'WEB_AUTH_REQUIRED':True}, connection_factory=lambda: None)
+        frontend = self.app.extensions['gesture_frontend']
+        model = Mock()
+        model.predict.return_value = ('geng-qi', .1)
+        frontend.extensions['local_face_recognizer'] = model
+        self.client = self.app.test_client()
+        raw = cv2.imencode('.jpg',np.zeros((100,100,3),dtype=np.uint8))[1].tobytes()
+        self.assertEqual(self.client.post('/api/local/auth/face/image', data={'image':(io.BytesIO(raw),'face.jpg')}).status_code,200)
+
+    def test_logout_clears_local_identity_in_combined_mode(self):
+        response = self.client.post('/api/auth/logout')
+        self.assertEqual(response.location, '/login')
+        cookies = response.headers.getlist('Set-Cookie')
+        self.assertTrue(any(c.startswith('sorting_local_session=;') for c in cookies))
+        self.assertTrue(any(c.startswith('sorting_session=;') for c in cookies))
+        page = self.client.get('/login')
+        self.assertEqual(page.status_code,200)
+        self.assertNotIn('id="password-form"',page.text)
+        self.assertEqual(self.client.get('/gesture-test').status_code,302)
+
+    def test_local_manager_users_page_stays_on_page_when_api_unavailable(self):
+        page = self.client.get('/users')
+        self.assertEqual(page.status_code,200)
+        self.assertIn('data-page="users"',page.text)
+        response = self.client.get('/api/users')
+        self.assertEqual(response.status_code,409)
+        self.assertTrue(response.json['local_only'])
+        self.assertIsNone(response.location)

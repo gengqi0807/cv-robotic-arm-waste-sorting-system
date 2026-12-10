@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function setup(fetch, permissionError, robotMode = false) {
+async function setup(fetch, permissionError, robotMode = false, offline = false) {
   const elements = new Map();
   class Element {
     constructor() { this.listeners = {}; this.hidden = false; this.disabled = false; this.textContent = ''; }
@@ -19,6 +19,7 @@ async function setup(fetch, permissionError, robotMode = false) {
   elements.get('face-preview').videoWidth = 640;
   elements.get('face-preview').videoHeight = 480;
   elements.get('face-preview').play = async () => {};
+  if (offline) elements.delete('password-form');
   const timers = new Map();
   let timerId = 0;
   let cameraCalls = 0;
@@ -112,15 +113,30 @@ test('server failure stops auto capture; hidden page releases camera', async () 
   assert.equal(env.stopped(), 2);
 });
 
-test('even a robot-configured page opens only the PC camera after button click', async () => {
+test('connected backend uses robot camera after button click', async () => {
   const calls=[];
   const env=await setup(async url=>{
     calls.push(url);
     return response(200,{authorized:true,name:'耿绮',role:'manager',local_only:true});
   },undefined,true);
-  assert.equal(env.cameraCalls(),1);
+  assert.equal(env.cameraCalls(),0);
   await env.run(1000);
-  assert.deepEqual(calls,['/api/local/auth/face/image']);
+  assert.deepEqual(calls,['/api/auth/face/device']);
   await env.run(1400);
   assert.deepEqual(env.navigations,['/gesture-test']);
+});
+
+
+test('offline face success works without password form', async()=>{
+  const env = await setup(async()=>response(200,{authorized:true,name:'test',role:'operator',local_only:true}),undefined,false,true);
+  await env.run(1000);
+  await env.run(1400);
+  assert.deepEqual(env.navigations,['/gesture-test']);
+});
+
+test('robot pose not ready waits without opening PC camera', async()=>{
+  const env = await setup(async()=>response(409,{error:'waiting for pose'}),undefined,true);
+  await env.run(1000);
+  assert.equal(env.cameraCalls(),0);
+  assert.equal(env.elements.get('camera-status').textContent,'waiting for pose');
 });
