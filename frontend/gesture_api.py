@@ -34,16 +34,10 @@ def register_gesture_api(app, view_context):
                 return jsonify(error='JPEG 图片无法解码。'), 400
             if frame.shape[0] > 1280 or frame.shape[1] > 1280:
                 return jsonify(error='请将摄像头帧缩放到 1280 像素以内。'), 413
-            with app.extensions['gesture_recognizer_lock']:
-                recognizer = app.extensions.get('static_gesture_recognizer')
-                if recognizer is None:
-                    from .gesture_recognition import StaticGestureRecognizer
-                    recognizer = StaticGestureRecognizer(
-                        threshold=float(app.config['GESTURE_CONFIDENCE_THRESHOLD']))
-                    app.extensions['static_gesture_recognizer'] = recognizer
+            recognizer = load_gesture_model(app)
             result = recognizer.recognize(frame)
         except ImportError:
-            return jsonify(error='请在后端虚拟环境安装 backend/requirements-gesture.txt。'), 503
+            return jsonify(error='请在电脑当前 Python 环境安装 requirements-gesture.txt。'), 503
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             app.logger.exception('静态手势识别不可用')
             return jsonify(error='手势模型不可用：%s' % str(error)[:160]), 503
@@ -52,3 +46,26 @@ def register_gesture_api(app, view_context):
                         'test_mode': True, 'actions_bound': False,
                         'message': '仅识别和显示映射，未发送任务命令。'})
 
+
+
+def load_gesture_model(app):
+    with app.extensions['gesture_recognizer_lock']:
+        recognizer = app.extensions.get('static_gesture_recognizer')
+        if recognizer is None:
+            from .gesture_recognition import StaticGestureRecognizer
+            recognizer = StaticGestureRecognizer(threshold=float(app.config['GESTURE_CONFIDENCE_THRESHOLD']))
+            app.extensions['static_gesture_recognizer'] = recognizer
+        return recognizer
+
+
+def warmup_gesture_model(app):
+    target = app.extensions.get('gesture_frontend', app)
+    try:
+        recognizer = load_gesture_model(target)
+        import numpy as np
+        recognizer.recognize(np.zeros((480, 640, 3), dtype=np.uint8))
+        app.logger.info('Gesture model ready')
+    except Exception as error:
+        app.logger.exception('Gesture startup warmup failed')
+        target.extensions['gesture_startup_error'] = str(error)
+        print('[Gesture] Model unavailable; install PC requirements-gesture.txt or check model files.', flush=True)

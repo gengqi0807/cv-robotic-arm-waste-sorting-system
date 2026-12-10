@@ -23,6 +23,7 @@
           <div class="section-heading"><div><h2 id="gesture-camera-title">电脑摄像头</h2><p class="muted">仅发送当前 JPEG 帧进行识别，不保存图像</p></div><span id="gesture-camera-state" class="source-badge">准备开启</span></div>
           <div class="gesture-camera-frame">
             <video id="gesture-camera" autoplay muted playsinline aria-label="电脑手势测试摄像头"></video>
+            <canvas id="gesture-landmarks" aria-label="手部关节节点" hidden></canvas>
             <div id="gesture-camera-placeholder" class="gesture-camera-placeholder" hidden>摄像头未开启</div>
           </div>
           <div class="gesture-camera-actions">

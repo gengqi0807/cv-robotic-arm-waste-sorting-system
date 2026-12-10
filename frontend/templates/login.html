@@ -6,6 +6,7 @@
   <title>登录 | 智能分拣管理</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <style>
+    [hidden] { display: none !important; }
     body {
       min-height: 100vh;
       display: grid;
@@ -190,7 +191,7 @@
       <div class="login-hero-inner">
         <div class="brand-mark">分</div>
         <h1>智能分拣与机械臂管理平台</h1>
-        <p>人脸认证、密码/工牌备用登录、角色化权限控制与设备状态统一入口。</p>
+        <p>人脸认证、角色化权限控制与设备状态统一入口。</p>
       </div>
     </section>
 
@@ -218,21 +219,6 @@
           <span class="hint">请正对镜头，摄像头开启后自动识别；成功后显示姓名与身份并进入系统。图片仅用于识别，不保存。当前未启用活体检测。</span>
         </form>
       {% endif %}
-      <form id="password-form">
-        <div class="field">
-          <label for="operator-id">员工编号</label>
-          <input id="operator-id" name="operator_id" type="text" autocomplete="username" maxlength="64" required>
-        </div>
-        <div class="field">
-          <label for="password-input">密码</label>
-          <input id="password-input" name="password" type="password" autocomplete="current-password">
-        </div>
-        <div class="field">
-          <label for="badge-input">工牌号码（备用登录）</label>
-          <input id="badge-input" name="badge_code" type="text" maxlength="64">
-        </div>
-        <button class="action-btn" type="submit">登录</button>
-      </form>
       <div id="login-message" class="notice error" role="alert" hidden></div>
     </section>
   </div>

@@ -79,6 +79,7 @@ class StaticGestureRecognizer:
                     reason = 'LOW_CONFIDENCE'
         return dict(gesture=label, gesture_name=LABELS_ZH.get(label, '未识别'),
                     candidate=candidate, confidence=confidence, reason=reason,
+                    landmarks=[[[float(p.x), float(p.y), float(p.z)] for p in hand] for hand in hands],
                     hands=len(hands), inference_ms=round((time.perf_counter()-started)*1000, 1),
                     actions_bound=False)
 
