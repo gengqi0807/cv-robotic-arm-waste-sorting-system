@@ -27,7 +27,14 @@
   const confidence = document.getElementById('gesture-result-confidence');
   const intent = document.getElementById('gesture-result-intent');
   const enable = document.getElementById('gesture-control-enable');
-  const gestureControl = window.GestureControl ? new window.GestureControl(async index => {
+  const gestureControl = window.GestureControl ? new window.GestureControl(async (index, command) => {
+    if(command === "stop") {
+      window.RobotSpeech?.stop();
+      await fetch("/api/speech/stop",{method:"POST"});
+      const response=await fetch("/api/tasks/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:"finish",request_id:crypto.randomUUID()})});
+      const result=await response.json(); if(!response.ok) throw new Error(result.message||result.error||"停止失败"); return;
+    }
+    if(index===4){ await window.RobotSpeech.start(); return; }
     const response = await fetch('/api/tasks/state', {cache:'no-store'});
     const state = await response.json();
     if (!response.ok || !state.device_online || state.is_busy || !['idle','finished'].includes(state.task_state) || state.robot_state !== 'idle') {
@@ -46,11 +53,11 @@
   enable?.addEventListener('change', () => {
     gestureControl.reset();
     gestureControl.enabled = enable.checked && !enable.disabled;
-    document.getElementById('gesture-control-message').textContent = gestureControl.enabled ? '控制已启用，请先张掌确认。' : '设备控制已关闭。';
+    document.getElementById('gesture-control-message').textContent = gestureControl.enabled ? '控制已启用，握拳启动，张掌停止。' : '设备控制已关闭。';
   });
   const mapping = {
     previous_feature: '上一功能', next_feature: '下一功能',
-    confirm: '确认（测试映射）', start: '启动（测试映射）',
+    stop: '停止', start: '启动（测试映射）',
   };
   let stream;
   let active = false;
@@ -121,7 +128,7 @@
         name.textContent = `${result.gesture_name}（${label}）`;
         confidence.textContent = `置信度 ${(Number(result.confidence) * 100).toFixed(1)}% · ${result.inference_ms} ms`;
         intent.textContent = mapping[result.intent] || '无操作映射';
-        await gestureControl?.accept(result.intent);
+        gestureControl?.accept(result.intent);
       } else if (label) {
         name.textContent = `确认中：${result.gesture_name}`;
         confidence.textContent = '请保持手势稳定';

@@ -107,7 +107,8 @@
       }
     } catch (error) {
       if (generation !== current) return;
-      if (robotMode) { robotMode = false; localAuth = true; stopCamera(); startCamera(); return; }
+      // Keep the selected robot camera; never silently create a local-only session.
+      if (robotMode) { showStatus('机械臂人脸识别暂不可用：' + error.message + '；正在重试，请检查设备画面与人脸服务。'); timer = setTimeout(() => recognize(current), 2000); return; }
       stopCamera();
       showError(error.name === 'AbortError' ? new Error('识别请求超时，请重新开启识别。') : error);
       showStatus('自动识别已停止');

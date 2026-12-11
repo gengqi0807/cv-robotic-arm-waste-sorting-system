@@ -269,7 +269,7 @@ def create_app(
         return None
 
     @app.post("/api/tasks/control")
-    @require_role("operator", optional=True)
+    @require_role(*ROLES, optional=True)
     def control_task() -> tuple[Any, int] | Any:
         origin_error = require_same_origin()
         if origin_error:
@@ -345,7 +345,7 @@ def create_app(
     }
 
     @app.post("/api/tasks/action")
-    @require_role("operator", optional=True)
+    @require_role(*ROLES, optional=True)
     def task_action() -> tuple[Any, int] | Any:
         origin_error = require_same_origin()
         if origin_error:

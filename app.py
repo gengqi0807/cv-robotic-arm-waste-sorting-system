@@ -10,6 +10,7 @@ api_root = Path(os.environ.get('ROBOT_WEB_API_ROOT',
 if api_root.is_dir() and not Path(__file__).with_name('backend').is_dir():
     sys.path.insert(0, str(api_root))
 
+from flask import request
 from werkzeug.test import Client
 
 from frontend.__main__ import run
@@ -23,7 +24,8 @@ def create_app(test_config=None, connection_factory=None):
 
     def local_request(method, path, headers, body=b"", query=b""):
         return Client(backend_api, use_cookies=False).open(
-            path, method=method, headers=headers, data=body, query_string=query.decode("ascii")
+            path, method=method, base_url=request.host_url,
+            headers=headers, data=body, query_string=query.decode("ascii")
         )
 
     frontend = create_frontend(local_request)
@@ -37,6 +39,12 @@ def create_app(test_config=None, connection_factory=None):
     backend.extensions['gesture_frontend'] = frontend
     backend.wsgi_app = dispatch
     return backend
+
+
+def production_auth_config():
+    # CLI startup always requires authentication, regardless of old .env defaults.
+    return dict(WEB_AUTH_REQUIRED=True, FACE_IMAGE_LOGIN_ENABLED=True,
+                ROBOT_AUTH_POSE_REQUIRED=True, FACE_CAMERA_SOURCE='browser', FACE_THRESHOLD='0.45')
 
 
 def __getattr__(name):
@@ -59,7 +67,7 @@ if __name__ == "__main__":
     parser.add_argument('--pc-ip', help='留空时按到机械臂的路由自动选择电脑 IP')
     parser.add_argument('--robot-ip', default='192.168.137.100')
     args = parser.parse_args()
-    frontend = create_app({'FACE_CAMERA_SOURCE':'robot'}) if args.with_backend else create_frontend()
+    frontend = create_app(production_auth_config()) if args.with_backend else create_frontend()
     stopped = threading.Event()
     worker = None
     if args.video:

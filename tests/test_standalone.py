@@ -44,7 +44,7 @@ class StandaloneTests(unittest.TestCase):
                 return Response('{"user":null,"auth_required":true,"face_image_login_enabled":true,"face_camera_source":"robot"}',mimetype='application/json')
             return Response(b'image',mimetype='image/jpeg')
         client=create_app(remote).test_client()
-        self.assertIn('data-camera-source="robot"',client.get('/login').text)
+        self.assertIn('data-camera-source="browser"',client.get('/login').text)
         self.assertNotIn('id="password-form"',client.get('/login').text)
 
     def test_local_face_unknown_does_not_create_session(self):
@@ -94,3 +94,30 @@ class CombinedSessionTests(unittest.TestCase):
         self.assertEqual(response.status_code,409)
         self.assertTrue(response.json['local_only'])
         self.assertIsNone(response.location)
+
+
+class ProductionStartupTests(unittest.TestCase):
+    def test_cli_config_enables_auth_even_with_old_environment(self):
+        from app import create_app as combined_app, production_auth_config
+        from unittest.mock import patch
+        with patch.dict('os.environ', {'WEB_AUTH_REQUIRED':'0','FACE_IMAGE_LOGIN_ENABLED':'0','ROBOT_AUTH_POSE_REQUIRED':'0'}):
+            app = combined_app(production_auth_config(), connection_factory=lambda:None)
+        response = app.test_client().get('/api/web/context')
+        self.assertEqual(response.status_code,200)
+        self.assertTrue(response.json['auth_required'])
+        self.assertTrue(response.json['face_image_login_enabled'])
+        self.assertEqual(response.json['face_camera_source'],'browser')
+        self.assertTrue(app.config['ROBOT_AUTH_POSE_REQUIRED'])
+        self.assertEqual(app.test_client().get('/tasks').status_code,302)
+
+
+class CombinedOriginTests(unittest.TestCase):
+    def test_browser_origins_preserved_and_foreign_origin_rejected(self):
+        from app import create_app as combined_app, production_auth_config
+        app = combined_app({**production_auth_config(), 'TESTING':True}, connection_factory=lambda:None)
+        client = app.test_client()
+        for origin in ('http://127.0.0.1:5000','http://192.168.137.101:5000','http://localhost:5000'):
+            response = client.post('/api/auth/face/image',base_url=origin,headers={'Origin':origin})
+            self.assertEqual(response.status_code,409)  # pose guard, not origin rejection
+        response = client.post('/api/auth/face/image',base_url='http://127.0.0.1:5000',headers={'Origin':'http://foreign.example'})
+        self.assertEqual(response.status_code,403)

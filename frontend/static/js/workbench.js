@@ -98,7 +98,13 @@ async function pollState(signal) {
   if (signal.aborted) return;
   const expectedRevision = revision;
   try {
-    const snapshot = await requestJSON("/api/tasks/state", { signal });
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener('abort', cancel, {once:true});
+    const timeout = setTimeout(cancel, 8000);
+    let snapshot;
+    try { snapshot = await requestJSON('/api/tasks/state', {signal:controller.signal}); }
+    finally { clearTimeout(timeout); signal.removeEventListener('abort', cancel); }
     if (signal.aborted || expectedRevision !== revision) return;
     readingState = false;
     online = snapshot.device_online === true;
@@ -130,9 +136,10 @@ function switchMode(value) {
   showMessage(actionError);
   if (actionLog) showMessage(actionLog);
   if (select("control-config")) select("control-config").hidden = !readingState;
-  monitor.start(mode, view.signal);
   renderState();
   if (readingState) pollState(view.signal);
+  try { monitor.start(mode, view.signal); }
+  catch (error) { showMessage(select('camera-error'), '视频初始化失败：' + error.message); }
 }
 
 async function postCommand(url, payload, completed, errorElement) {

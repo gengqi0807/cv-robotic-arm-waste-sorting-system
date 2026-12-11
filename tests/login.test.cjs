@@ -140,3 +140,14 @@ test('robot pose not ready waits without opening PC camera', async()=>{
   assert.equal(env.cameraCalls(),0);
   assert.equal(env.elements.get('camera-status').textContent,'waiting for pose');
 });
+
+
+test('robot inference errors never switch to a local-camera session', async()=>{
+  const calls=[];
+  const env=await setup(async url=>{calls.push(url);return response(503,{error:'model unavailable'});},undefined,true);
+  await env.run(1000);
+  assert.equal(env.cameraCalls(),0);
+  assert.deepEqual(calls,['/api/auth/face/device']);
+  await env.run(2000);
+  assert.equal(env.cameraCalls(),0);
+});

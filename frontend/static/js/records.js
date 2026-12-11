@@ -111,6 +111,7 @@ function renderRows(items) {
 
     const resultCell = document.createElement("td");
     const resultTag = document.createElement("span");
+    if (String(item.error_code || '').startsWith('UNGRASPABLE_')) resultTag.textContent = '无法抓取';
     resultTag.className = `result-tag ${item.result === "success" ? "result-success" : item.result === "failed" ? "result-failed" : "result-other"}`;
     resultTag.textContent = resultNames[item.result] || item.result;
     resultCell.append(resultTag);
