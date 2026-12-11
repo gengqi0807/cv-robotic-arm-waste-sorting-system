@@ -20,13 +20,17 @@ export function createMonitor(formatTime) {
   const transport = select('video-transport');
   let viewSignal;
   let videoAbort;
-  const player = new window.RobotWebRTCPlayer(video, (state, text) => {
+  let videoFallbackTimer;
+  const Player = window.RobotWebRTCPlayer;
+  const player = Player ? new Player(video, (state, text) => {
     message('camera-error', state === 'playing' ? '' : text);
     show('camera-live-label', state === 'playing' ? '实时视频' : '连接中');
     show('camera-source', 'MediaMTX / WebRTC');
-  });
+    if (state === 'playing') clearTimeout(videoFallbackTimer);
+  }) : {stop() {}, start() { throw new Error('WebRTC 播放器未加载，请刷新页面。'); }};
   async function startVideo(signal, selected = false) {
     videoAbort?.abort();
+    clearTimeout(videoFallbackTimer);
     player.stop();
     video.hidden = true;
     if (signal.aborted) return;
@@ -39,13 +43,19 @@ export function createMonitor(formatTime) {
       if (!response.ok) throw new Error(config.error || '读取视频配置失败');
       if (controller.signal.aborted) return;
       if (!selected) transport.value = config.transport;
-      if (transport.value === 'webrtc') {
+      if (transport.value === 'webrtc' && Player) {
         showImage(null, null);
         placeholder.hidden = true;
         video.hidden = false;
         show('camera-caption', '原始相机视频 · 识别状态独立更新');
         show('camera-source-detail', 'WebRTC');
         player.start(config.whep_url);
+        videoFallbackTimer = setTimeout(() => {
+          if (controller.signal.aborted) return;
+          player.stop(); video.hidden = true;
+          message('camera-error', 'WebRTC 未连接，已回退到机械臂 JPEG 画面；请检查 MediaMTX、FFmpeg 和设备 5001 端口。');
+          pollFrame(controller.signal);
+        }, 10000);
       } else {
         pollFrame(controller.signal);
       }
@@ -260,6 +270,7 @@ export function createMonitor(formatTime) {
 
   function start(mode, signal) {
     videoAbort?.abort();
+    clearTimeout(videoFallbackTimer);
     player.stop();
     video.hidden = true;
     viewSignal = mode === 'live' ? signal : null;

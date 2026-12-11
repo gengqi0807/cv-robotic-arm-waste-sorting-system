@@ -6,10 +6,11 @@
   <meta name="theme-color" content="#f4f6f3">
   <title>手势识别测试 | 智能分拣管理</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+  <script src="{{ url_for('static', filename='js/speech.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
 </head>
-<body data-page="gesture-test" data-device-control="{{ 'true' if g.web_user and g.web_user.role == 'operator' and not g.web_context.local_only else 'false' }}">
+<body data-page="gesture-test" data-device-control="{{ 'true' if g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only else 'false' }}">
   <div class="app-shell">
     {% set sidebar_label = "手势测试" %}
     {% include "_sidebar.html" %}
@@ -40,20 +41,27 @@
             <span id="gesture-result-confidence" class="muted">—</span>
             <span class="gesture-result-label">配置映射</span>
             <strong id="gesture-result-intent">—</strong>
-            <span id="gesture-result-safety" class="gesture-safety-note">设备控制默认关闭，需操作员登录并手动启用。</span>
+            <span id="gesture-result-safety" class="gesture-safety-note">设备控制默认关闭，需正式登录并手动启用。</span>
             <strong id="gesture-selected-feature">连续分拣</strong>
-            <label><input id="gesture-control-enable" type="checkbox" {% if not g.web_user or g.web_user.role != 'operator' or g.web_context.local_only %}disabled{% endif %}>启用真实设备控制</label>
-            <span id="gesture-control-message" role="status">拇指切换功能 → 张掌确认 → 10 秒内握拳启动。</span>
+            <label><input id="gesture-control-enable" type="checkbox" {% if not g.web_user or g.web_user.role not in ('operator','manager','maintainer') or g.web_context.local_only %}disabled{% endif %}>启用真实设备控制</label>
+            <span id="gesture-control-message" role="status">拇指切换功能 → 握拳启动；张掌停止。</span>
           </div>
           <div class="gesture-map-list" aria-label="手势映射">
             <div><span>👍 拇指向上</span><strong>上一功能</strong></div>
             <div><span>👎 拇指向下</span><strong>下一功能</strong></div>
-            <div><span>🖐 五指张开</span><strong>确认</strong></div>
+            <div><span>🖐 五指张开</span><strong>停止</strong></div>
             <div><span>✊ 握拳</span><strong>启动</strong></div>
           </div>
-          <p class="muted gesture-model-note">保持单手稳定；同一手势持续保持只触发一次。切换功能、停止识别会取消确认。手势不能代替实体急停，本机测试登录不能控制设备。</p>
+          <p class="muted gesture-model-note">保持单手稳定；同一手势持续保持只触发一次。握拳启动当前功能，张掌停止。手势不能代替实体急停，本机测试登录不能控制设备。</p>
         </section>
       </div>
+      <section class="gesture-result-card" style="padding:20px;margin-top:16px">
+        <h2>语音识别 · 机械臂声卡</h2>
+        <p>点击或通过手势选择语音识别后握拳，录音5秒并显示识别文字。文字不会自动执行动作。</p>
+        <button id="speech-start" type="button" class="button button-primary">开始语音识别</button>
+        <button id="speech-stop" type="button" class="button button-outline">停止录音</button>
+        <p id="speech-result" role="status">等待开始</p>
+      </section>
     </main>
   </div>
 </body>

@@ -18,7 +18,7 @@ ROLE_HOME = {"operator": "tasks_page", "manager": "stats_page", "maintainer": "m
 NAVIGATION = (
     ("records_page", "▤", "记录查询", ROLES, True),
     ("stats_page", "▥", "运营统计", ("manager",), True),
-    ("tasks_page", "▷", "分拣工作台", ("operator",), True),
+    ("tasks_page", "▷", "分拣工作台", ROLES, True),
     ("monitor_page", "◎", "实时监控", ROLES, True),
     ("expression_page", "☺", "表情互动", ("operator",), False),
     ("users_page", "⚙", "账号管理", ("manager",), False),
@@ -73,7 +73,7 @@ def create_app(backend_request=None, *, backend_url=None):
         return g.web_context
 
     def can_control():
-        return not g.web_context["auth_required"] or g.web_user and g.web_user["role"] == "operator"
+        return not g.web_context["auth_required"] or g.web_user and g.web_user["role"] in ROLES
 
     from .gesture_api import register_gesture_api
     register_gesture_api(app, view_context)
@@ -136,13 +136,19 @@ def create_app(backend_request=None, *, backend_url=None):
     @app.get("/login")
     def login_page():
         view_context()
-        if g.web_user:
+        if g.web_user and not request.args.get('reauth'):
             if g.web_context.get('local_only'):
                 return redirect(url_for('gesture_test_page'))
             return redirect(url_for(ROLE_HOME[g.web_user["role"]]))
         offline = g.web_context.get('local_only', False)
+        if request.args.get('reauth'):
+            try:
+                g.web_context = backend_result('/api/web/context')
+                offline = False
+            except BackendUnavailable:
+                pass
         g.web_context = {**g.web_context, 'face_image_login_enabled': True,
-                         'face_camera_source': 'browser' if offline else 'robot'}
+                         'face_camera_source': 'browser'}
         return render_template("login.html")
 
     @app.get('/api/video/config')
@@ -168,6 +174,29 @@ def create_app(backend_request=None, *, backend_url=None):
                            whep_url=f'{base}/{stream}/whep', jpeg_url='/api/robot/frame')
         response.headers['Cache-Control'] = 'no-store'
         return response
+
+    @app.post('/api/speech/<operation>')
+    def speech(operation):
+        if operation not in ('recognize', 'stop'):
+            abort(404)
+        origin = request.headers.get('Origin')
+        if origin and origin.rstrip('/') != request.host_url.rstrip('/'):
+            return jsonify(error='跨来源请求已拒绝。'), 403
+        context = view_context()
+        if not context.get('user') or context.get('local_only'):
+            return jsonify(error='请连接设备并使用正式账号登录。'), 401
+        import urllib.request
+        import urllib.error
+        import json
+        host = os.environ.get('ROBOT_IP', '192.168.137.100')
+        token = app.config.get('ROBOT_BRIDGE_TOKEN') or os.environ.get('ROBOT_BRIDGE_TOKEN', '')
+        req = urllib.request.Request('http://%s:5003/%s' % (host, operation), data=b'', method='POST', headers={'Authorization':'Bearer '+token})
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(req, timeout=60 if operation == 'recognize' else 5) as response:
+                return jsonify(json.load(response))
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            return jsonify(error='机械臂语音服务不可用，请检查 runtime/speech.log、声卡及 5003 端口。'), 503
 
     @app.get("/users")
     @page_access

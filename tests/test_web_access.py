@@ -94,15 +94,12 @@ class WebAccessTests(unittest.TestCase):
         self.login("manager")
         self.assertEqual(self.client.get("/users").status_code, 200)
         monitor = self.client.get("/monitor")
-        self.assertEqual(monitor.status_code, 200)
-        self.assertIn('id="camera-image"', monitor.get_data(as_text=True))
-        self.assertNotIn('id="start-task"', monitor.get_data(as_text=True))
-        self.assertNotIn('data-action="rgb"', monitor.get_data(as_text=True))
-        self.assertEqual(self.client.get("/tasks").status_code, 403)
+        self.assertEqual(monitor.location, "/tasks")
+        self.assertEqual(self.client.get("/tasks").status_code, 200)
         self.assertIn("export-csv", self.client.get("/records").get_data(as_text=True))
         response = self.login("maintainer")
         self.assertEqual(self.client.get("/maintain").status_code, 200)
-        self.assertEqual(self.client.get("/monitor").status_code, 200)
+        self.assertEqual(self.client.get("/monitor").location, "/tasks")
         self.assertEqual(self.client.get("/api/users").status_code, 403)
         self.database.sessions[response.json["session_id"]]["expires_at_ms"] = 0
         self.assertEqual(self.client.get("/maintain").status_code, 302)
@@ -305,4 +302,30 @@ class WebAccessTests(unittest.TestCase):
         self.app.config.update(FACE_CAMERA_SOURCE='robot', FACE_IMAGE_LOGIN_ENABLED=True)
         self.assertEqual(self.client.get('/api/web/context').json['face_camera_source'], 'robot')
         self.assertEqual(self.client.post('/api/auth/face/image').status_code, 409)
-        self.assertIn('data-camera-source="robot"', self.client.get('/login').get_data(as_text=True))
+        self.assertIn('data-camera-source="browser"', self.client.get('/login').get_data(as_text=True))
+
+
+class EnrolledAccountsTests(unittest.TestCase):
+    def test_missing_accounts_inserted_once_and_existing_credentials_preserved(self):
+        from backend.web_access import ensure_project_accounts
+        from frontend.local_auth import ACCOUNTS
+        from unittest.mock import MagicMock
+        rows = {'geng-qi': {'status':'disabled','password_hash':'existing'}}
+        cursor = MagicMock()
+        selected = [None]
+        def execute(sql, params=()):
+            if sql.startswith('SELECT'):
+                selected[0] = rows.get(params[0])
+            else:
+                self.assertNotIn(params[1],rows)
+                rows[params[1]] = {'name':params[2],'role':params[3]}
+        cursor.execute.side_effect = execute
+        cursor.fetchone.side_effect = lambda:selected[0]
+        cursor.__enter__.return_value = cursor
+        connection = MagicMock()
+        connection.cursor.return_value = cursor
+        ensure_project_accounts(lambda:connection)
+        ensure_project_accounts(lambda:connection)
+        self.assertEqual(set(rows),set(ACCOUNTS))
+        self.assertEqual(rows['geng-qi']['password_hash'],'existing')
+        self.assertEqual(rows['geng-qi']['status'],'disabled')

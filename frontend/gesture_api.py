@@ -6,7 +6,7 @@ def register_gesture_api(app, view_context):
     gesture_intents = {
         'thumb_up': ('previous_feature', '上一功能'),
         'thumb_down': ('next_feature', '下一功能'),
-        'palm': ('confirm', '确认'),
+        'palm': ('stop', '停止'),
         'fist': ('start', '启动'),
     }
 

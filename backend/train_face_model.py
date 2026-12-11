@@ -67,8 +67,6 @@ class FaceFeatures:
         height, width = image.shape[:2]
         self.detector.setInputSize((width, height))
         _, faces = self.detector.detect(image)
-        if faces is not None and len(faces) > 1:
-            raise NoFaceError("检测到多张人脸，请其他人员离开画面。")
         minimum_side = max(32, 0.12 * min(width, height))
         candidates = [] if faces is None else [face for face in faces if min(face[2:4]) >= minimum_side]
         if len(candidates) != 1:

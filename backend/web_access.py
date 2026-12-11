@@ -61,6 +61,19 @@ def insert_user(connection, operator_id, name, role, status, password, badge_cod
     return {"user_id": user_id, "operator_id": operator_id, "role": role, "status": status}
 
 
+def ensure_project_accounts(open_connection):
+    """Create missing enrolled accounts; retain existing status and credentials."""
+    from frontend.local_auth import ACCOUNTS
+    with closing(open_connection()) as connection, connection.cursor() as cursor:
+        for identifier, (name, role, _) in ACCOUNTS.items():
+            cursor.execute("SELECT * FROM `user` WHERE `operator_id` = %s FOR UPDATE", (identifier,))
+            if cursor.fetchone() is None:
+                cursor.execute(
+                    "INSERT INTO `user` (`user_id`, `operator_id`, `name`, `role`, `status`, `password_hash`, `badge_code`, `created_at`) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                    ('user-' + str(uuid4()), identifier, name, role, 'active', None, None, now_ms()))
+        connection.commit()
+
+
 def register_web_access(app, open_connection, bridge_snapshot, require_same_origin):
     def session_id():
         return request.headers.get("X-Session-ID") or request.cookies.get(SESSION_COOKIE)
@@ -281,6 +294,8 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
             app.logger.exception("人脸识别模型或配置不可用")
             abort(503, description="人脸识别模型或阈值配置不可用。")
         verified = isfinite(distance) and distance < threshold
+        if verified:
+            ensure_project_accounts(open_connection)
         if app.config['ROBOT_AUTH_POSE_REQUIRED']:
             check_auth_pose()
             if boot_id != app.extensions['robot_bridge']['boot_id']:
@@ -315,6 +330,7 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
     @app.get("/api/users")
     @require_role("manager")
     def list_users():
+        ensure_project_accounts(open_connection)
         with closing(open_connection()) as connection, connection.cursor() as cursor:
             cursor.execute("SELECT `user_id`, `operator_id`, `name`, `role`, `status`, `created_at` "
                            "FROM `user` ORDER BY `created_at` DESC")

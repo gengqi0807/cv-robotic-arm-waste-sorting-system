@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f4f6f3">
   <title>{{ '分拣工作台' if can_control else '实时监控' }} | 智能分拣管理</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+  <script src="{{ url_for('static', filename='js/webrtc-player.js') }}"></script>
   <script type="module" src="{{ url_for('static', filename='js/workbench.js') }}"></script>
-  <script src="{{ url_for('static', filename='js/webrtc-player.js') }}" defer></script>
 </head>
 <body data-page="workbench">
   <div class="app-shell">
