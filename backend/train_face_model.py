@@ -5,7 +5,9 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shutil
 from tempfile import NamedTemporaryFile
+import tempfile
 from typing import Any
 
 import cv2
@@ -46,6 +48,24 @@ def normalize_feature(feature: np.ndarray) -> np.ndarray:
     return feature / norm
 
 
+def _cv_model_path(path: Path) -> Path:
+    """OpenCV 在 Windows 上读不了含中文的路径；必要时复制到纯 ASCII 临时目录再加载。"""
+    try:
+        str(path).encode("ascii")
+        return path
+    except UnicodeEncodeError:
+        pass
+    cache = Path(tempfile.gettempdir()) / "robot_face_models"
+    cache.mkdir(parents=True, exist_ok=True)
+    dst = cache / path.name
+    try:
+        if (not dst.is_file()) or dst.stat().st_size != path.stat().st_size:
+            shutil.copy2(path, dst)
+    except OSError:
+        pass
+    return dst
+
+
 class FaceFeatures:
     def __init__(self, model_dir: Path):
         detector_path = model_dir / DETECTOR_FILENAME
@@ -55,8 +75,8 @@ class FaceFeatures:
                 raise FileNotFoundError(f"缺少 {path.name}，请按 PHOTO_GUIDE.md 准备 OpenCV 模型。")
         if not hasattr(cv2, "FaceDetectorYN") or not hasattr(cv2, "FaceRecognizerSF"):
             raise RuntimeError("当前 OpenCV 缺少 YuNet 或 SFace 支持。")
-        self.detector = cv2.FaceDetectorYN.create(str(detector_path), "", (320, 320), 0.85)
-        self.extractor = cv2.FaceRecognizerSF.create(str(feature_path), "")
+        self.detector = cv2.FaceDetectorYN.create(str(_cv_model_path(detector_path)), "", (320, 320), 0.85)
+        self.extractor = cv2.FaceRecognizerSF.create(str(_cv_model_path(feature_path)), "")
 
     def extract(self, image: np.ndarray) -> np.ndarray:
         height, width = image.shape[:2]

@@ -15,6 +15,26 @@ ACCOUNTS = {
 COOKIE = 'sorting_local_session'
 
 
+def _cv_model_path(path):
+    """OpenCV 在 Windows 上读不了含中文的路径；必要时复制到纯 ASCII 临时目录再加载。"""
+    import shutil
+    import tempfile
+    try:
+        str(path).encode('ascii')
+        return path
+    except UnicodeEncodeError:
+        pass
+    cache = Path(tempfile.gettempdir()) / 'robot_face_models'
+    cache.mkdir(parents=True, exist_ok=True)
+    dst = cache / path.name
+    try:
+        if (not dst.is_file()) or dst.stat().st_size != path.stat().st_size:
+            shutil.copy2(path, dst)
+    except OSError:
+        pass
+    return dst
+
+
 class LocalFaces:
     def __init__(self):
         import cv2
@@ -25,8 +45,8 @@ class LocalFaces:
             self.vectors = archive['vectors']
         if set(self.ids) != set(ACCOUNTS) or self.vectors.shape != (4,128) or not np.isfinite(self.vectors).all():
             raise ValueError('本机人脸登记模型格式不正确。')
-        self.detector = cv2.FaceDetectorYN.create(str(directory/'face_detection_yunet_2023mar.onnx'), '', (320,320), .85)
-        self.extractor = cv2.FaceRecognizerSF.create(str(directory/'face_recognition_sface_2021dec_int8.onnx'), '')
+        self.detector = cv2.FaceDetectorYN.create(str(_cv_model_path(directory/'face_detection_yunet_2023mar.onnx')), '', (320,320), .85)
+        self.extractor = cv2.FaceRecognizerSF.create(str(_cv_model_path(directory/'face_recognition_sface_2021dec_int8.onnx')), '')
 
     def predict(self, image):
         import numpy as np
