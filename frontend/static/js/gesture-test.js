@@ -1,21 +1,33 @@
 (() => {
   const video = document.getElementById('gesture-camera');
   const overlay = document.getElementById('gesture-landmarks');
+  let smileLandmarks;
+  let smileTimer;
+  let handLandmarks = [];
   const edges = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
-  function drawHands(hands = []) {
+  function drawLandmarks() {
     if (!overlay) return;
     overlay.width = video.videoWidth || 640;
     overlay.height = video.videoHeight || 480;
     const ctx = overlay.getContext('2d');
     ctx.clearRect(0, 0, overlay.width, overlay.height);
-    overlay.hidden = !hands.length;
-    for (const hand of hands) {
+    overlay.hidden = !handLandmarks.length && !smileLandmarks;
+    for (const hand of handLandmarks) {
       if (hand.length !== 21) continue;
       const points = hand.map(p => [p[0] * overlay.width, p[1] * overlay.height]);
       ctx.strokeStyle = '#55efb1'; ctx.lineWidth = 3;
       for (const [a,b] of edges) { ctx.beginPath(); ctx.moveTo(...points[a]); ctx.lineTo(...points[b]); ctx.stroke(); }
       ctx.fillStyle = '#ffd166';
       for (const [x,y] of points) { ctx.beginPath(); ctx.arc(x,y,4,0,Math.PI*2); ctx.fill(); }
+    }
+    if (smileLandmarks) {
+      const points = smileLandmarks.map(([x, y]) => [x * overlay.width, y * overlay.height]);
+      ctx.fillStyle = '#55efb1';
+      for (const [x, y] of points) {
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
   const placeholder = document.getElementById('gesture-camera-placeholder');
@@ -27,32 +39,141 @@
   const confidence = document.getElementById('gesture-result-confidence');
   const intent = document.getElementById('gesture-result-intent');
   const enable = document.getElementById('gesture-control-enable');
-  const gestureControl = window.GestureControl ? new window.GestureControl(async (index, command) => {
-    if(command === "stop") {
-      window.RobotSpeech?.stop();
-      await fetch("/api/speech/stop",{method:"POST"});
-      const response=await fetch("/api/tasks/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({command:"finish",request_id:crypto.randomUUID()})});
-      const result=await response.json(); if(!response.ok) throw new Error(result.message||result.error||"停止失败"); return;
+  const expressionPanel = document.getElementById('gesture-expression-panel');
+  const expressionStatus = document.getElementById('gesture-expression-status');
+  let expressionActive = false;
+  let expressionRequest;
+  let stopRequestPending = false;
+  let stopGeneration = 0;
+
+  function clearSmileLandmarks() {
+    clearTimeout(smileTimer);
+    smileLandmarks = undefined;
+    drawLandmarks();
+  }
+
+  function stopExpression(message = '表情互动已关闭。') {
+    if (!expressionActive) return;
+    expressionActive = false;
+    expressionRequest?.abort();
+    expressionRequest = undefined;
+    expressionStatus.textContent = message;
+  }
+
+  async function recognizeExpression(blob) {
+    if (!expressionActive || expressionRequest) return;
+    const request = new AbortController();
+    expressionRequest = request;
+    const timeout = setTimeout(() => request.abort(), 5000);
+    try {
+      const response = await fetch('/api/expression/recognize', {
+        method: 'POST', headers: {'Content-Type': 'image/jpeg'}, body: blob, signal: request.signal,
+      });
+      const result = await response.json();
+      if (expressionRequest !== request) return;
+      if (request.signal.aborted) throw new Error('表情识别超时。');
+      if (result.landmarks?.length === 5) {
+        smileLandmarks = result.landmarks;
+        drawLandmarks();
+        smileTimer = setTimeout(clearSmileLandmarks, 1500);
+      }
+      if (!response.ok) {
+        const detail = result.error || result.message || '表情识别失败。';
+        throw new Error(smileLandmarks ? `已识别到微笑，动作未下发。${detail}` : detail);
+      }
+      if (result.triggered) {
+        const action = result.action_id === 'smile_nod' ? '点头' : '挥手';
+        const command = result.command_seq == null ? '' : `（命令 #${result.command_seq}）`;
+        stopExpression(`已识别到微笑，${action}动作已入队${command}，等待机械臂执行。`);
+      } else {
+        expressionStatus.textContent = result.result;
+      }
+    } catch (error) {
+      if (expressionRequest === request) {
+        stopExpression(request.signal.aborted ? '表情识别超时，请再次握拳开启。' : error.message);
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (expressionRequest === request) expressionRequest = undefined;
     }
-    if(index===4){ await window.RobotSpeech.start(); return; }
+  }
+
+  function sendTaskCommand(command, taskMode) {
+    const requestId = globalThis.crypto?.randomUUID?.() ||
+      'req-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+    return fetch('/api/tasks/control', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({command, task_mode: taskMode, request_id: requestId,
+        ...(command === 'finish' && {return_to_initial: true})}),
+    });
+  }
+
+  const gestureControl = window.GestureControl ? new window.GestureControl(async (index, command) => {
+    const taskMode = index === 1 ? 'single' : 'continuous';
+    if (command === 'stop') {
+      if (stopRequestPending) return '正在发送停止和回位请求。';
+      stopGeneration++;
+      stopExpression();
+      clearSmileLandmarks();
+      stopRequestPending = true;
+      try {
+        const stoppingTask = sendTaskCommand('finish', taskMode);
+        fetch('/api/speech/stop', {method: 'POST'}).catch(() => {});
+        window.RobotSpeech?.stop();
+        const response = await stoppingTask;
+        const result = await response.json();
+        if (!response.ok || !result.accepted) {
+          throw new Error(result.message || result.error || '停止请求未接受');
+        }
+        return '已发送停止请求，机械臂确认回初始位后可启动下一项。';
+      } finally {
+        stopRequestPending = false;
+      }
+    }
+    if (stopRequestPending) throw new Error('正在发送停止和回位请求，请稍后握拳。');
+    const currentStop = stopGeneration;
     const response = await fetch('/api/tasks/state', {cache:'no-store'});
     const state = await response.json();
-    if (!response.ok || !state.device_online || state.is_busy || !['idle','finished'].includes(state.task_state) || state.robot_state !== 'idle') {
-      throw new Error(state.error || '设备未空闲或未连接');
+    if (currentStop !== stopGeneration || index !== gestureControl.index || !gestureControl.enabled) {
+      return '启动已取消。';
     }
-    const url = index < 2 ? '/api/tasks/control' : '/api/tasks/action';
-    const payload = index < 2 ? {command:'start',task_mode:index === 0 ? 'continuous':'single',request_id:crypto.randomUUID()} :
-      {action:index === 2 ? 'stack':'carry',args:{}};
-    const sent = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    if (state.reset_pending) throw new Error('上一任务正在结束并回初始位，完成后请重新握拳。');
+    if (!response.ok || !state.device_online || state.is_busy || !['idle','finished'].includes(state.task_state) || state.robot_state !== 'idle') {
+      throw new Error(state.error || state.message || '设备未空闲或未连接');
+    }
+    if (gestureControl.features[index] === '表情互动') {
+      clearSmileLandmarks();
+      expressionActive = true;
+      expressionStatus.textContent = '请面向电脑摄像头微笑。';
+      return '表情互动已开启，张掌可关闭。';
+    }
+    if(index===4){ await window.RobotSpeech.start(); return; }
+    const sent = index < 2 ? await sendTaskCommand('start', taskMode) : await fetch('/api/tasks/action', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: index === 2 ? 'stack' : 'carry', args: {}}),
+    });
     const result = await sent.json();
     if (!sent.ok || !result.accepted) throw new Error(result.error || result.message || '命令未接受');
   }, (control, message) => {
-    document.getElementById('gesture-selected-feature').textContent = control.features[control.index];
+    const feature = control.features[control.index];
+    expressionPanel.hidden = feature !== '表情互动';
+    if (expressionPanel.hidden) {
+      stopExpression();
+      expressionStatus.textContent = '';
+      if (smileLandmarks) clearSmileLandmarks();
+    }
+    document.getElementById('gesture-selected-feature').textContent = feature;
     document.getElementById('gesture-control-message').textContent = message;
   }) : null;
   enable?.addEventListener('change', () => {
     gestureControl.reset();
     gestureControl.enabled = enable.checked && !enable.disabled;
+    if (!gestureControl.enabled) {
+      stopExpression();
+      clearSmileLandmarks();
+    }
     document.getElementById('gesture-control-message').textContent = gestureControl.enabled ? '控制已启用，握拳启动，张掌停止。' : '设备控制已关闭。';
   });
   const mapping = {
@@ -68,6 +189,7 @@
   let stableCount = 0;
 
   function stop(message = '测试已停止') {
+    stopExpression();
     active = false;
     generation++;
     clearTimeout(timer);
@@ -77,7 +199,8 @@
     stream = null;
     video.srcObject = null;
     video.hidden = true;
-    drawHands();
+    handLandmarks = [];
+    clearSmileLandmarks();
     placeholder.hidden = false;
     startButton.disabled = false;
     stopButton.disabled = true;
@@ -119,7 +242,8 @@
       const result = await response.json();
       if (!active || current !== generation) return;
       if (!response.ok) throw new Error(result.error || '手势识别服务不可用。');
-      drawHands(result.landmarks);
+      handLandmarks = result.landmarks || [];
+      drawLandmarks();
       cameraState.textContent = result.hands ? '识别中 · 已检测到手部关节' : '识别中 · 等待手部进入画面';
       const label = result.gesture === 'unknown' ? null : result.gesture;
       stableCount = label && label === stableLabel ? stableCount + 1 : label ? 1 : 0;
@@ -140,6 +264,10 @@
           ? `候选：${result.candidate} · ${(Number(result.confidence) * 100).toFixed(1)}%`
           : '请在画面中保持单手静止';
         intent.textContent = '—';
+      }
+      // Let navigation and stop take priority, even while the pose is stabilizing.
+      if (!['stop', 'previous_feature', 'next_feature'].includes(result.intent)) {
+        recognizeExpression(blob);
       }
       errorBox.hidden = true;
     } catch (error) {

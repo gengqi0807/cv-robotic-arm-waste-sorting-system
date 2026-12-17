@@ -117,6 +117,35 @@ class WebAccessTests(unittest.TestCase):
         self.assertEqual(control.status_code, 200)
         self.assertEqual(board.get("/api/robot/poll", headers=headers).json["commands"][0]["command"], "start")
 
+    def test_gesture_finish_blocks_new_tasks_until_matching_home_confirmation(self):
+        headers = {"Authorization": "Bearer test-board-token"}
+        board = self.app.test_client()
+        boot = board.post("/api/robot/connect", headers=headers).json["boot_id"]
+        self.login()
+
+        def control(command, **extra):
+            return self.client.post("/api/tasks/control", json={
+                "command": command, "task_mode": "single", "request_id": command, **extra,
+            })
+
+        self.assertEqual(control("start").status_code, 200)
+        stop = control("finish", return_to_initial=True)
+        self.assertTrue(stop.json["reset_pending"])
+        seq = stop.json["command_seq"]
+        self.assertEqual(control("finish", return_to_initial=True).json["command_seq"], seq)
+        commands = board.get("/api/robot/poll", headers=headers).json["commands"]
+        self.assertEqual([(item["seq"], item["command"]) for item in commands], [(seq, "finish")])
+        self.assertTrue(commands[0]["return_to_initial"])
+        telemetry = {"task_state": "finished", "robot_state": "idle", "boot_id": boot}
+        self.assertEqual(board.post("/api/robot/status", headers=headers, json=telemetry).status_code, 200)
+        self.assertEqual(control("start").json["reason_code"], "RESET_PENDING")
+        self.assertEqual(self.client.post("/api/tasks/action", json={"action": "stack"}).json["reason_code"],
+                         "RESET_PENDING")
+        telemetry["reset_seq"] = seq
+        self.assertEqual(board.post("/api/robot/status", headers=headers, json=telemetry).status_code, 200)
+        self.assertFalse(self.client.get("/api/tasks/state").json["reset_pending"])
+        self.assertEqual(control("start").status_code, 200)
+
     def test_separate_frontend_preserves_cookie_and_download_headers(self):
         backend = create_backend(
             {"TESTING": True, "WEB_AUTH_REQUIRED": True},
@@ -178,6 +207,35 @@ class WebAccessTests(unittest.TestCase):
         self.assertEqual(blocked["result"], "分拣中禁止互动")
         self.assertEqual(self.app.extensions["robot_bridge"]["commands"], [])
         self.assertEqual(self.database.expression_results, ["已关闭", "success", "分拣中禁止互动"])
+
+    def test_expression_recognition_queues_configured_action_for_device(self):
+        headers = {"Authorization": "Bearer test-board-token"}
+        self.login()
+
+        def recognize():
+            return self.client.post("/api/expression/recognize", data=b"jpeg",
+                                    content_type="image/jpeg")
+
+        self.assertEqual(recognize().status_code, 403)
+        config = self.client.post("/api/expression/config", json={
+            "enabled": True, "authorized": True, "action_id": "smile_nod",
+        })
+        self.assertEqual(config.status_code, 200)
+        landmarks = [[.4, .3], [.6, .3], [.5, .4], [.45, .5], [.55, .5]]
+        with patch("backend.expression_recognition.detect_smile", return_value=landmarks):
+            offline = recognize()
+            self.assertEqual(offline.status_code, 409)
+            self.assertEqual(offline.json["landmarks"], landmarks)
+            self.assertEqual(self.client.post("/api/robot/connect", headers=headers).status_code, 200)
+            result = recognize()
+            self.assertEqual(result.status_code, 200)
+            self.assertTrue(result.json["triggered"])
+            self.assertEqual(result.json["landmarks"], landmarks)
+            self.assertEqual(recognize().status_code, 409)
+        commands = self.client.get("/api/robot/poll", headers=headers).json["commands"]
+        self.assertEqual([(cmd["command"], cmd["action"]) for cmd in commands], [("action", "smile_nod")])
+        self.assertTrue(commands[0]["session_id"])
+        self.assertEqual(self.database.expression_results, ["queued"])
 
     def test_face_image_proxy_session_and_rejections(self):
         import cv2
@@ -269,7 +327,7 @@ class WebAccessTests(unittest.TestCase):
         self.login('operator')
         samples = [
             ('thumb_up', 'previous_feature'), ('thumb_down', 'next_feature'),
-            ('palm', 'confirm'), ('fist', 'start'), ('ok', None),
+            ('palm', 'stop'), ('fist', 'start'), ('ok', None),
         ]
         with patch('frontend.gesture_recognition.StaticGestureRecognizer') as cls:
             cls.return_value.recognize.side_effect = [

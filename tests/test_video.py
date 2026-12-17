@@ -44,6 +44,7 @@ class VideoConfigTests(unittest.TestCase):
         command = launcher.ffmpeg_command(Path('ffmpeg.exe'), '192.168.137.100', 'fixed-test', 15, 'robot-camera')
         self.assertIn('zerolatency', command)
         self.assertIn('baseline', command)
+        self.assertEqual(command[command.index('-pkt_size') + 1], '1300')
         self.assertIn('http://192.168.137.100:5001/stream', command)
         self.assertEqual(command[-1], 'rtsp://127.0.0.1:8554/robot-camera')
         self.assertIn('Authorization: Bearer fixed-test\r\n', command)

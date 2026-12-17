@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 import io
 import json
 
-ROBOT_PACKAGE = (Path(__file__).resolve().parents[2] / 'robotic-arm/RobotArm-a/ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5')
+ROBOT_ROOT = Path(__file__).resolve().parents[1] / 'RobotArm-a/RobotArm-a'
+ROBOT_PACKAGE = ROBOT_ROOT / 'ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5'
 sys.path.insert(0, str(ROBOT_PACKAGE))
 from startup_auth import face_pose, move_verified
 from robot_bridge import RobotBridge
@@ -15,7 +16,7 @@ from robot_bridge import RobotBridge
 
 class StartupAuthTests(unittest.TestCase):
     def test_pose_reuses_stack_ready_without_moving_gripper(self):
-        ready = json.loads((ROBOT_PACKAGE.parents[3] / 'arm_basic/stack_poses.json').read_text())['ready']
+        ready = json.loads((ROBOT_ROOT / 'arm_basic/stack_poses.json').read_text(encoding='utf-8-sig'))['ready']
         self.assertEqual(face_pose(), ready)
         arm = Mock()
         arm.Arm_serial_servo_read.side_effect = lambda sid: ready[sid-1]
@@ -46,8 +47,13 @@ class StartupAuthTests(unittest.TestCase):
         bridge.session_id = None
         bridge.boot_id = 'current'
         bridge.boot_timestamp_ms = 200
-        for created, role, expected in [(100,'operator',False),(300,'manager',False),(300,'operator',True)]:
+        for created, role, expected in [
+            (100, 'operator', False),
+            (300, 'visitor', False),
+            (300, 'manager', True),
+            (300, 'operator', True),
+        ]:
             payload = {'authorized':True, 'role':role, 'created_at':created, 'robot_boot_id':'current'}
-            with patch('robot_bridge.urllib.request.urlopen') as urlopen:
+            with patch('robot_bridge.LAN_OPENER.open') as urlopen:
                 urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(payload).encode()
                 self.assertEqual(bridge.check_authorization('session'), expected)

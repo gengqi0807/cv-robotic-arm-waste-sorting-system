@@ -78,19 +78,20 @@
               <div class="toggle-row">
                 <div>
                   <strong>受限动作配置</strong>
-                  <p class="muted">当前动作参数将由刘天悦确认后替换</p>
+                  <p class="muted">在手势测试中选择表情互动并握拳开启，微笑后触发所选动作。</p>
                 </div>
                 <label class="filter-field" style="min-width: 200px; margin: 0;">
                   <span>动作</span>
                   <select id="action-id">
-                    <option value="smile_wave">smile_wave</option>
-                    <option value="smile_nod">smile_nod</option>
+                    <option value="smile_wave">挥手</option>
+                    <option value="smile_nod">点头</option>
                   </select>
                 </label>
               </div>
 
               <button class="button button-primary" id="save-config" type="button">保存配置</button>
               <button class="button button-outline" id="simulate-trigger" type="button">模拟笑脸</button>
+              <a class="button button-outline" href="{{ url_for('gesture_test_page') }}">进入手势测试</a>
               <div id="config-message" class="notice warning" hidden>笑脸识别为模拟数据，真实识别由耿绮模块提供。</div>
             </div>
           </div>
@@ -108,7 +109,7 @@
                 <div><dt>状态</dt><dd id="feature-status">关闭</dd></div>
               </dl>
             </div>
-            <div class="notice" style="margin-top: 16px;">当前仅模拟互动并记录结果。运行、暂停或故障时由服务端判定是否允许互动。</div>
+            <div class="notice" style="margin-top: 16px;">真实互动使用手势测试页的电脑摄像头，机械臂空闲时可触发动作。</div>
           </div>
         </aside>
       </div>
@@ -151,7 +152,7 @@
 
     async function loadLog() {
       const { items } = await expressionRequest('log');
-      const last = items.find((item) => item.result === 'success');
+      const last = items.find((item) => item.result === 'queued' || item.result === 'success');
       document.querySelector('#last-trigger-time').textContent =
         last ? new Date(Number(last.triggered_at_ms)).toLocaleString('zh-CN') : '—';
       document.querySelector('#last-trigger-action').textContent = last?.action_id || '—';

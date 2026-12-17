@@ -71,3 +71,5 @@ data/faces_acceptance/
 
 # PC-local gesture model bundle
 data/gestures/
+
+RobotArm-a

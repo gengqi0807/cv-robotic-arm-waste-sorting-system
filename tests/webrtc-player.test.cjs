@@ -52,7 +52,7 @@ test('service unavailable retries; stop cancels the retry', async () => {
   const env = setup(async () => ({status: 404}));
   await env.player.start('http://localhost:8889/robot-camera/whep');
   await tick();
-  assert.ok(env.states.some(item => item.state === 'retrying'));
+  assert.ok(env.states.some(item => item.state === 'retrying' && item.message.includes('5001')));
   assert.ok([...env.timers.values()].some(item => item.ms === 3000));
   env.player.stop();
   assert.equal(env.timers.size, 0);

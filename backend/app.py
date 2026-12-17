@@ -210,6 +210,8 @@ def create_app(
         "auth_pose_ready": False,
         "boot_id": None,
         "boot_timestamp_ms": 0,
+        "last_expression_at": None,
+        "pending_reset_seq": None,
     }
     app.extensions["robot_bridge"] = bridge
     app.extensions["robot_bridge_lock"] = bridge_lock
@@ -238,6 +240,7 @@ def create_app(
                 "is_busy": bool(bridge["is_busy"]),
                 "last_command_seq": bridge["last_command_seq"],
                 "auth_pose_ready": bridge['auth_pose_ready'],
+                "reset_pending": bridge["pending_reset_seq"] is not None,
             }
 
     def require_robot_token() -> tuple[Any, int] | None:
@@ -258,15 +261,35 @@ def create_app(
                 return jsonify({"error": "跨来源任务控制请求已拒绝。"}), 403
         return None
 
-    require_role = register_web_access(app, open_connection, bridge_snapshot, require_same_origin)
-
     def startup_gate():
+        if bridge["pending_reset_seq"] is not None:
+            return jsonify(accepted=False, reason_code="RESET_PENDING",
+                           message="上一任务正在结束并回初始位。"), 409
         if app.config['ROBOT_AUTH_POSE_REQUIRED'] and not app.config['WEB_AUTH_REQUIRED']:
             return jsonify(accepted=False, reason_code='AUTH_DISABLED', message='必须启用登录认证。'), 503
         if app.config['ROBOT_AUTH_POSE_REQUIRED'] and not bridge['auth_pose_ready']:
             return jsonify(accepted=False, reason_code='AUTH_POSE_NOT_READY',
                            message='尚未确认到达人脸观察位，禁止任务动作。'), 409
         return None
+
+    def queue_action(action, args):
+        bridge["last_command_seq"] += 1
+        queued = {
+            "seq": bridge["last_command_seq"],
+            "command": "action",
+            "action": action,
+            "args": args,
+            "created_at_ms": int(monotonic_time.time() * 1000),
+        }
+        if g.get("web_user"):
+            queued["session_id"] = g.web_user["session_id"]
+            queued["boot_id"] = bridge["boot_id"]
+        bridge["commands"] = (bridge["commands"] + [queued])[-100:]
+        bridge["message"] = f"动作命令已排队：{action}。"
+        return queued
+
+    require_role = register_web_access(app, open_connection, bridge_snapshot, require_same_origin,
+                                       startup_gate, queue_action)
 
     @app.post("/api/tasks/control")
     @require_role(*ROLES, optional=True)
@@ -289,8 +312,11 @@ def create_app(
                 raise RequestError(f"字段 {field} 必须是1到64个字符的非空字符串。")
         if payload.get("task_mode") not in {"single", "continuous"}:
             raise RequestError("task_mode 必须是 single 或 continuous。")
+        reset = command == "finish" and payload.get("return_to_initial") is True
 
         with bridge_lock:
+            if reset and bridge["pending_reset_seq"] is not None:
+                return jsonify(accepted=True, **bridge_snapshot(), command_seq=bridge["pending_reset_seq"])
             gate_error = startup_gate()
             if gate_error:
                 return gate_error
@@ -307,7 +333,7 @@ def create_app(
                 "resume": {"paused"},
                 "finish": {"running", "paused"},
             }
-            if state not in allowed[command]:
+            if state not in allowed[command] and not (reset and state in {"idle", "finished"}):
                 return jsonify({"accepted": False, "reason_code": "INVALID_TRANSITION", "message": f"当前状态 {state} 不允许执行 {command}。"}), 409
             task_id = uuid4().hex if command == "start" else bridge["task_id"]
             next_state = {"start": "running", "pause": "paused", "resume": "running", "finish": "finished"}[command]
@@ -320,14 +346,20 @@ def create_app(
                 "created_at_ms": int(monotonic_time.time() * 1000),
             }
             bridge["commands"].append(queued)
+            if reset:
+                queued["return_to_initial"] = True
+                bridge["pending_reset_seq"] = queued["seq"]
+                # Unpolled starts and demo actions belong to the previous task.
+                bridge["commands"] = [queued]
             if app.config['WEB_AUTH_REQUIRED']:
                 queued['session_id'] = g.web_user['session_id']
                 queued['boot_id'] = bridge['boot_id']
             bridge["commands"] = bridge["commands"][-100:]
             bridge["task_id"] = task_id
-            bridge["task_state"] = next_state
+            if not reset:
+                bridge["task_state"] = next_state
             bridge["updated_at_ms"] = queued["created_at_ms"]
-            bridge["message"] = f"任务命令已排队：{command}。"
+            bridge["message"] = "等待上一任务结束并回初始位。" if reset else f"任务命令已排队：{command}。"
             result = bridge_snapshot()
         return jsonify({"accepted": True, **result, "command_seq": queued["seq"]})
 
@@ -371,20 +403,7 @@ def create_app(
             if not online:
                 return jsonify({"accepted": False, "reason_code": "ROBOT_OFFLINE",
                                 "message": "机械臂未在线，未发送动作命令。"}), 409
-            bridge["last_command_seq"] += 1
-            queued = {
-                "seq": bridge["last_command_seq"],
-                "command": "action",
-                "action": action,
-                "args": args,
-                "created_at_ms": int(monotonic_time.time() * 1000),
-            }
-            bridge["commands"].append(queued)
-            if app.config['WEB_AUTH_REQUIRED']:
-                queued['session_id'] = g.web_user['session_id']
-                queued['boot_id'] = bridge['boot_id']
-            bridge["commands"] = bridge["commands"][-100:]
-            bridge["message"] = f"动作命令已排队：{action}。"
+            queued = queue_action(action, args)
             result = bridge_snapshot()
         return jsonify({"accepted": True, **result, "command_seq": queued["seq"]})
 
@@ -400,6 +419,8 @@ def create_app(
             bridge['auth_pose_ready'] = False
             bridge['task_state'] = 'idle'
             bridge['commands'] = []
+            bridge['last_expression_at'] = None
+            bridge['pending_reset_seq'] = None
             bridge['latest_frame'] = None
             bridge["last_seen_monotonic"] = monotonic_time.monotonic()
             bridge["updated_at_ms"] = now_ms
@@ -462,9 +483,18 @@ def create_app(
         if not isinstance(message, str) or len(message) > 256:
             raise RequestError("message 必须是不超过256个字符的字符串。")
         with bridge_lock:
+            pending = bridge["pending_reset_seq"]
+            if (pending is not None and payload.get("reset_seq") == pending
+                    and payload.get("boot_id") == bridge["boot_id"] and not is_busy):
+                if (task_state, robot_state) in {("finished", "idle"), ("fault", "fault")}:
+                    bridge["pending_reset_seq"] = None
+                    if task_state == "fault":
+                        bridge["auth_pose_ready"] = False
             bridge["task_state"] = task_state
             bridge["robot_state"] = robot_state
             bridge["task_id"] = payload.get("task_id") or bridge["task_id"]
+            if pending is not None and bridge["pending_reset_seq"] is None and task_state == "finished":
+                bridge["task_id"] = None
             bridge["detections"] = detections
             bridge["is_busy"] = is_busy
             bridge["message"] = message or "设备遥测正常。"

@@ -74,7 +74,8 @@ def ensure_project_accounts(open_connection):
         connection.commit()
 
 
-def register_web_access(app, open_connection, bridge_snapshot, require_same_origin):
+def register_web_access(app, open_connection, bridge_snapshot, require_same_origin,
+                        startup_gate, queue_action):
     def session_id():
         return request.headers.get("X-Session-ID") or request.cookies.get(SESSION_COOKIE)
 
@@ -447,6 +448,61 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
             )
             connection.commit()
         return jsonify(triggered=result == "success", simulated=True, result=result, action_id=config["action_id"])
+
+    @app.post("/api/expression/recognize")
+    @require_role("operator")
+    def recognize_expression():
+        same_origin()
+        if request.mimetype != "image/jpeg":
+            abort(415, description="表情识别只接受 JPEG 画面。")
+        if request.content_length is not None and request.content_length > 1024 * 1024:
+            abort(413, description="图片不能超过 1 MB。")
+        raw = request.stream.read(1024 * 1024 + 1)
+        if not raw or len(raw) > 1024 * 1024:
+            abort(413, description="图片为空或超过 1 MB。")
+
+        with closing(open_connection()) as connection, connection.cursor() as cursor:
+            config = get_config(cursor)
+            if not config["enabled"] or not config["authorized"]:
+                abort(403, description="请在表情互动设置中启用功能并确认授权。")
+
+            from .expression_recognition import detect_smile
+            try:
+                landmarks = detect_smile(raw, app.config["FACE_MODEL_DIR"])
+            except ValueError as error:
+                abort(400, description=str(error))
+            except (ImportError, RuntimeError):
+                app.logger.exception("表情识别不可用")
+                abort(503, description="表情识别服务不可用，请检查电脑端 OpenCV。")
+            if landmarks is None:
+                return jsonify(triggered=False, result="等待单人微笑。")
+
+            with app.extensions["robot_bridge_lock"]:
+                gate_error = startup_gate()
+                if gate_error:
+                    response, status = gate_error
+                    return jsonify(**response.get_json(), landmarks=landmarks), status
+                task = bridge_snapshot()
+                bridge = app.extensions["robot_bridge"]
+                if not task["device_online"]:
+                    return jsonify(error="机械臂未连接。", landmarks=landmarks), 409
+                if task["task_state"] not in {"idle", "finished"} or task["robot_state"] != "idle" or task["is_busy"]:
+                    return jsonify(error="机械臂空闲时才能进行表情互动。", landmarks=landmarks), 409
+                last_expression = bridge["last_expression_at"]
+                if last_expression is not None and time.monotonic() - last_expression < 5:
+                    return jsonify(error="表情动作刚刚下发，请等机械臂空闲。", landmarks=landmarks), 409
+                action = config["action_id"]
+                if action not in EXPRESSION_ACTIONS:
+                    abort(400, description="表情动作配置无效。")
+                cursor.execute(
+                    "INSERT INTO `expression_log` (`log_id`, `operator_id`, `action_id`, `triggered_at_ms`, `result`) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (str(uuid4()), config["operator_id"], action, now_ms(), "queued"),
+                )
+                connection.commit()
+                queued = queue_action(action, {})
+                bridge["last_expression_at"] = time.monotonic()
+        return jsonify(triggered=True, action_id=action, command_seq=queued["seq"], landmarks=landmarks)
 
     @app.cli.command("create-manager")
     @click.option("--operator-id", prompt="员工编号")

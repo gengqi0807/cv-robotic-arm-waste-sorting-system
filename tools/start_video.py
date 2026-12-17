@@ -10,6 +10,7 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_VIDEO_FPS = 20
 
 
 def load_env():
@@ -67,7 +68,7 @@ def ffmpeg_command(binary, robot_ip, token, fps, stream):
             '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-tune', 'zerolatency',
             '-profile:v', 'baseline', '-bf', '0', '-g', str(fps), '-keyint_min', str(fps),
             '-sc_threshold', '0', '-b:v', '1200k', '-maxrate', '1500k', '-bufsize', '600k',
-            '-flush_packets', '1', '-f', 'rtsp', '-rtsp_transport', 'tcp',
+            '-flush_packets', '1', '-f', 'rtsp', '-rtsp_transport', 'tcp', '-pkt_size', '1300',
             f'rtsp://127.0.0.1:8554/{stream}']
 
 
@@ -103,7 +104,7 @@ def main(argv=None, stop_event=None):
     parser = argparse.ArgumentParser(description='PC端 MediaMTX + FFmpeg；Ctrl+C停止两个子进程')
     parser.add_argument('--pc-ip', default='192.168.137.101')
     parser.add_argument('--robot-ip', default='192.168.137.100')
-    parser.add_argument('--fps', type=int, default=15, choices=range(1, 31))
+    parser.add_argument('--fps', type=int, default=DEFAULT_VIDEO_FPS, choices=range(1, 31))
     parser.add_argument('--check-only', action='store_true', help='只检查工具文件与配置，不启动任何服务')
     args = parser.parse_args(argv)
     pc_ip, robot_ip = validate_address(args.pc_ip), validate_address(args.robot_ip)
@@ -118,7 +119,9 @@ def main(argv=None, stop_event=None):
         raise ValueError('视频流名称无效')
     config = configuration(pc_ip, stream)
     command = ffmpeg_command(ffmpeg, robot_ip, token, args.fps, stream)
-    print(f'MediaMTX: {media}\nFFmpeg: {ffmpeg}\n设备: {robot_ip}:5001\n网页视频: http://{pc_ip}:8889/{stream}/whep')
+    print(f'MediaMTX: {media}\nFFmpeg: {ffmpeg}\n设备: {robot_ip}:5001\n'
+          f'网页视频: http://{pc_ip}:8889/{stream}/whep\n'
+          f'目标帧率: {args.fps} FPS，WebRTC 媒体端口: 8189 (UDP/TCP)')
     if args.check_only:
         print('静态检查完成；未启动服务、访问设备或测量延迟。')
         return

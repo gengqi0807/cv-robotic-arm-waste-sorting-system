@@ -63,7 +63,15 @@ class RobotWebRTCPlayer {
     const pc = new RTCPeerConnection({ iceServers: [] });
     this.pc = pc;
     this.onState("connecting", "正在连接实时视频…");
-    this.watchdog = setTimeout(() => this.failed("尚未收到视频，正在重连。请检查推流服务和网络。", generation), 15000);
+    this.watchdog = setTimeout(() => {
+      let message = "视频服务响应超时，正在重连。";
+      if (pc.connectionState === "connected") {
+        message = "WebRTC 已连接，尚未收到可解码的视频帧，正在重连。";
+      } else if (pc.remoteDescription) {
+        message = "WebRTC 媒体连接超时，正在重连。请检查 MediaMTX 的 8189 UDP/TCP 端口。";
+      }
+      this.failed(message, generation);
+    }, 15000);
     pc.addTransceiver("video", { direction: "recvonly" });
     pc.ontrack = event => {
       if (!this.active || generation !== this.generation) return;
@@ -96,6 +104,7 @@ class RobotWebRTCPlayer {
         method: "POST", headers: { "Content-Type": "application/sdp" },
         body: pc.localDescription.sdp, signal: abort.signal,
       });
+      if (response.status === 404) throw new Error("MediaMTX 未收到机械臂视频流，请检查 FFmpeg 和设备 5001 端口。");
       if (response.status !== 201) throw new Error(`视频服务未就绪（HTTP ${response.status}）`);
       const location = response.headers.get("Location");
       const sessionUrl = location ? new URL(location, this.url).href : null;

@@ -61,7 +61,7 @@ class LatestCamera:
 
 
 class VideoSource:
-    def __init__(self, host='0.0.0.0', port=5001, token='', fps=15):
+    def __init__(self, host='0.0.0.0', port=5001, token='', fps=20):
         if not token:
             raise ValueError('视频源需要 ROBOT_BRIDGE_TOKEN')
         self.token = token
@@ -128,7 +128,7 @@ class VideoSource:
         if os.environ.get('ROBOT_VIDEO_MODE', 'webrtc') == 'jpeg':
             return None
         source = cls(port=int(os.environ.get('ROBOT_VIDEO_PORT', '5001')), token=token,
-                     fps=int(os.environ.get('ROBOT_VIDEO_FPS', '15')))
+                     fps=int(os.environ.get('ROBOT_VIDEO_FPS', '20')))
         atexit.register(source.close)
         return source
 
@@ -152,6 +152,7 @@ class VideoSource:
                 frame = self.pending.get(timeout=.5)
             except queue.Empty:
                 continue
+            started = time.monotonic()
             try:
                 ok, data = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 75])
                 if ok:
@@ -162,7 +163,7 @@ class VideoSource:
                         self.condition.notify_all()
             except Exception as error:
                 print(f'[视频编码失败] {type(error).__name__}', flush=True)
-            self.stopped.wait(self.interval)
+            self.stopped.wait(max(0, self.interval - (time.monotonic() - started)))
 
     def close(self):
         if self.stopped.is_set():

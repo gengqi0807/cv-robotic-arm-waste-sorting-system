@@ -58,8 +58,11 @@ if __name__ == "__main__":
     import argparse
     import socket
     import threading
+    from tools.start_video import DEFAULT_VIDEO_FPS
     parser = argparse.ArgumentParser(description='电脑前端；--video 同时启动实时视频服务')
     parser.add_argument('--video', action='store_true')
+    parser.add_argument('--fps', type=int, default=DEFAULT_VIDEO_FPS, choices=range(1, 31),
+                        metavar='1-30', help='视频转码目标帧率（默认 %(default)s）')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--with-backend', dest='with_backend', action='store_true', help='电脑运行业务 API（默认），由电脑访问 MySQL')
     mode.add_argument('--frontend-only', dest='with_backend', action='store_false', help='仅页面代理模式，需要另外启动业务 API')
@@ -79,7 +82,8 @@ if __name__ == "__main__":
                 pc_ip = route.getsockname()[0]
         def video_worker():
             try:
-                start_video(['--pc-ip', pc_ip, '--robot-ip', args.robot_ip], stop_event=stopped)
+                start_video(['--pc-ip', pc_ip, '--robot-ip', args.robot_ip, '--fps', str(args.fps)],
+                            stop_event=stopped)
             except Exception as error:
                 print('[视频启动失败] %s；网页继续运行。' % error, flush=True)
         worker = threading.Thread(target=video_worker, name='video-services')

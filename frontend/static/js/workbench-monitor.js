@@ -21,8 +21,10 @@ export function createMonitor(formatTime) {
   let viewSignal;
   let videoAbort;
   let videoFallbackTimer;
+  let videoRetryReason;
   const Player = window.RobotWebRTCPlayer;
   const player = Player ? new Player(video, (state, text) => {
+    if (state === 'retrying' || state === 'error') videoRetryReason = text;
     message('camera-error', state === 'playing' ? '' : text);
     show('camera-live-label', state === 'playing' ? '实时视频' : '连接中');
     show('camera-source', 'MediaMTX / WebRTC');
@@ -32,6 +34,7 @@ export function createMonitor(formatTime) {
     videoAbort?.abort();
     clearTimeout(videoFallbackTimer);
     player.stop();
+    videoRetryReason = '';
     video.hidden = true;
     if (signal.aborted) return;
     const controller = new AbortController();
@@ -53,9 +56,9 @@ export function createMonitor(formatTime) {
         videoFallbackTimer = setTimeout(() => {
           if (controller.signal.aborted) return;
           player.stop(); video.hidden = true;
-          message('camera-error', 'WebRTC 未连接，已回退到机械臂 JPEG 画面；请检查 MediaMTX、FFmpeg 和设备 5001 端口。');
-          pollFrame(controller.signal);
-        }, 10000);
+          const reason = videoRetryReason || 'WebRTC 连接超时。';
+          pollFrame(controller.signal, '已切换到低帧率 JPEG 预览。' + reason);
+        }, 20000);
       } else {
         pollFrame(controller.signal);
       }
@@ -139,8 +142,9 @@ export function createMonitor(formatTime) {
     select("camera-source").classList.remove("live");
   }
 
-  async function pollFrame(signal) {
+  async function pollFrame(signal, fallbackMessage = "") {
     if (signal.aborted) return;
+    if (fallbackMessage) message("camera-error", fallbackMessage);
     try {
       const response = await fetch("/api/robot/frame", { cache: "no-store", signal });
       if (signal.aborted) return;
@@ -165,7 +169,7 @@ export function createMonitor(formatTime) {
         show("camera-timestamp", formatTime(timestamp));
         show("frame-id", frameId);
       }
-      message("camera-error");
+      message("camera-error", fallbackMessage);
       updateCameraLabel();
     } catch (error) {
       if (!signal.aborted) {
@@ -175,7 +179,7 @@ export function createMonitor(formatTime) {
         showFallback();
       }
     } finally {
-      if (!signal.aborted) window.setTimeout(() => pollFrame(signal), 500);
+      if (!signal.aborted) window.setTimeout(() => pollFrame(signal, fallbackMessage), 500);
     }
   }
 
