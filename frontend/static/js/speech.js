@@ -55,7 +55,8 @@
         if (response.ok) {
           const state = await response.json();
           const message = (state.message || '').trim();
-          if (message && !message.includes('命令已排队') && !message.startsWith('执行中')) {
+          const IGNORE = ['命令已排队', '执行中', '人脸观察位', '请登录认证', '操作员认证'];
+          if (message && !IGNORE.some((w) => message.includes(w))) {
             seen = message;
           }
           if (seen && state.is_busy === false) return seen;
