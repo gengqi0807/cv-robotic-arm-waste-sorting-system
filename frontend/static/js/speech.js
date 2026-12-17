@@ -42,6 +42,30 @@
     return data;
   }
 
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // 动作执行完后，板子会把结果写进 message（例如“舵机角度 1-6: [...]”）
+  // 这里轮询 /api/tasks/state，拿到就显示在语音结果后面。
+  async function waitResult(timeoutMs = 8000) {
+    const started = Date.now();
+    let seen = '';
+    while (Date.now() - started < timeoutMs) {
+      try {
+        const response = await fetch('/api/tasks/state', { cache: 'no-store' });
+        if (response.ok) {
+          const state = await response.json();
+          const message = (state.message || '').trim();
+          if (message && !message.includes('命令已排队') && !message.startsWith('执行中')) {
+            seen = message;
+          }
+          if (seen && state.is_busy === false) return seen;
+        }
+      } catch (e) {}
+      await sleep(300);
+    }
+    return seen;
+  }
+
   async function start() {
     const current = ++generation;
     output.textContent = '正在通过机械臂声卡录音（5秒），请面向设备说话…';
@@ -68,6 +92,9 @@
         await runAction(action);
         if (current !== generation) return;
         output.textContent = `识别结果：${text} → 已执行：${label}`;
+        const detail = await waitResult();
+        if (current !== generation) return;
+        if (detail) output.textContent += `｜${detail}`;
       } catch (error) {
         output.textContent = `识别结果：${text} → 执行失败：${error.message}`;
       }
