@@ -10,14 +10,14 @@
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
 </head>
-<body data-page="gesture-test" data-device-control="{{ 'true' if g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only else 'false' }}">
+{% set can_control_device = g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only %}
+<body data-page="gesture-test" data-device-control="{{ 'true' if can_control_device else 'false' }}">
   <div class="app-shell">
     {% set sidebar_label = "手势测试" %}
     {% include "_sidebar.html" %}
     <main class="main-content">
       <header class="page-header">
         <div><p class="eyebrow">视觉交互 / 本机摄像头</p><h1>静态手势测试</h1></div>
-        <span class="source-badge">默认测试 · 可手动启用设备控制</span>
       </header>
       <div class="gesture-test-grid">
         <section class="gesture-camera-card" aria-labelledby="gesture-camera-title">
@@ -41,10 +41,8 @@
             <span id="gesture-result-confidence" class="muted">—</span>
             <span class="gesture-result-label">配置映射</span>
             <strong id="gesture-result-intent">—</strong>
-            <span id="gesture-result-safety" class="gesture-safety-note">设备控制默认关闭，需正式登录并手动启用。</span>
             <strong id="gesture-selected-feature">连续分拣</strong>
-            <label><input id="gesture-control-enable" type="checkbox" {% if not g.web_user or g.web_user.role not in ('operator','manager','maintainer') or g.web_context.local_only %}disabled{% endif %}>启用真实设备控制</label>
-            <span id="gesture-control-message" role="status">拇指切换功能 → 握拳启动；张掌停止。</span>
+            <span id="gesture-control-message" role="status">{{ '拇指切换功能 → 握拳启动，张掌停止。' if can_control_device else '当前仅显示手势识别结果。请使用正式设备账号登录以控制机械臂。' }}</span>
             <div id="gesture-expression-panel" hidden>
               <p id="gesture-expression-status" role="status"></p>
               {% if g.web_user and g.web_user.role == 'operator' and not g.web_context.local_only %}
@@ -58,7 +56,7 @@
             <div><span>🖐 五指张开</span><strong>停止</strong></div>
             <div><span>✊ 握拳</span><strong>启动</strong></div>
           </div>
-          <p class="muted gesture-model-note">保持单手稳定；同一手势持续保持只触发一次。握拳启动当前功能，张掌停止。手势不能代替实体急停，本机测试登录不能控制设备。</p>
+          <p class="muted gesture-model-note">保持单手稳定。同一手势持续保持只触发一次。需要紧急停机时，请使用实体急停。</p>
         </section>
       </div>
       <section class="gesture-result-card" style="padding:20px;margin-top:16px">

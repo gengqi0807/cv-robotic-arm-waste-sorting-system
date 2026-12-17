@@ -38,7 +38,7 @@
   const name = document.getElementById('gesture-result-name');
   const confidence = document.getElementById('gesture-result-confidence');
   const intent = document.getElementById('gesture-result-intent');
-  const enable = document.getElementById('gesture-control-enable');
+  const canControlDevice = document.body.dataset.deviceControl === 'true';
   const expressionPanel = document.getElementById('gesture-expression-panel');
   const expressionStatus = document.getElementById('gesture-expression-status');
   let expressionActive = false;
@@ -166,19 +166,10 @@
     }
     document.getElementById('gesture-selected-feature').textContent = feature;
     document.getElementById('gesture-control-message').textContent = message;
-  }) : null;
-  enable?.addEventListener('change', () => {
-    gestureControl.reset();
-    gestureControl.enabled = enable.checked && !enable.disabled;
-    if (!gestureControl.enabled) {
-      stopExpression();
-      clearSmileLandmarks();
-    }
-    document.getElementById('gesture-control-message').textContent = gestureControl.enabled ? '控制已启用，握拳启动，张掌停止。' : '设备控制已关闭。';
-  });
+  }, canControlDevice) : null;
   const mapping = {
     previous_feature: '上一功能', next_feature: '下一功能',
-    stop: '停止', start: '启动（测试映射）',
+    stop: '停止', start: canControlDevice ? '启动' : '启动（测试映射）',
   };
   let stream;
   let active = false;
