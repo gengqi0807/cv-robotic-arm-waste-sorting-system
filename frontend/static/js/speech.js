@@ -62,14 +62,17 @@
   async function waitResult(baseline = '', timeoutMs = 15000) {
     const started = Date.now();
     let seen = '';
-    const IGNORE = ['命令已排队', '执行中', '人脸观察位', '请登录认证', '操作员认证'];
+    // 只认“动作结果”类的消息（白名单）；「任务运行中，正在识别…」「人脸观察位…」等状态提示都不算结果
+    const RESULT_HINTS = ['舵机角度', '蜂鸣器响了一声', 'RGB 灯', '摆动完成', '跳舞动作完成',
+      '叠罗汉完成', '叠罗汉已中断', '叠罗汉失败', '积木搬运工完成', '积木搬运工已中断', '积木搬运工失败',
+      '已回到识别位', '动作完成'];
     while (Date.now() - started < timeoutMs) {
       try {
         const response = await fetch('/api/tasks/state', { cache: 'no-store' });
         if (response.ok) {
           const state = await response.json();
           const message = (state.message || '').trim();
-          if (message && message !== baseline && !IGNORE.some((w) => message.includes(w))) seen = message;
+          if (message && message !== baseline && RESULT_HINTS.some((h) => message.includes(h))) seen = message;
           if (seen && state.is_busy === false) return seen;
         }
       } catch (e) {}
