@@ -227,7 +227,7 @@ def create_app(
         with bridge_lock:
             online = (
                 bridge["last_seen_monotonic"] is not None
-                and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 5
+                and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 20
             )
             return {
                 "task_id": bridge["task_id"],
@@ -322,7 +322,7 @@ def create_app(
                 return gate_error
             online = (
                 bridge["last_seen_monotonic"] is not None
-                and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 5
+                and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 20
             )
             if not online:
                 return jsonify({"accepted": False, "reason_code": "ROBOT_OFFLINE", "message": "机械臂未在线，未发送任务命令。"}), 409
@@ -401,7 +401,7 @@ def create_app(
                     return gate_error
             online = (
                 bridge["last_seen_monotonic"] is not None
-                and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 5
+                and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 20
             )
             if not online:
                 return jsonify({"accepted": False, "reason_code": "ROBOT_OFFLINE",
