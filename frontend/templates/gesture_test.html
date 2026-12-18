@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f4f6f3">
   <title>手势识别测试 | 智能分拣管理</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+  <script src="{{ url_for('static', filename='js/speech.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-features.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
@@ -59,6 +60,13 @@
           <p class="muted gesture-model-note">保持单手稳定。同一手势持续保持只触发一次。需要紧急停机时，请使用实体急停。</p>
         </section>
       </div>
+      <section class="gesture-result-card" style="padding:20px;margin-top:16px">
+        <h2>语音识别 · 机械臂声卡</h2>
+        <p>点击「开始语音识别」录音5秒，识别到动作后自动执行，并显示执行结果。</p>
+        <button id="speech-start" type="button" class="button button-primary">开始语音识别</button>
+        <button id="speech-stop" type="button" class="button button-outline">停止录音</button>
+        <p id="speech-result" role="status">等待开始</p>
+      </section>
       <section class="gesture-result-card" style="padding:20px;margin-top:16px" aria-labelledby="feature-actions-title">
         <div class="section-heading"><div><h2 id="feature-actions-title">已实现功能 · 一键演示</h2><p class="muted">点击按钮直接下发对应动作（和「课程任务演示」相同的动作）。</p></div></div>
         <div class="action-grid" id="feature-actions">
