@@ -1,10 +1,9 @@
 /* 手势测试页 · 已实现功能按钮：直接下发 /api/tasks/action，并把板子回传的结果显示出来。 */
 (() => {
-  const grid = document.getElementById('feature-actions');
-  const learnGrid = document.getElementById('learn-actions');
   const log = document.getElementById('feature-log');
   const error = document.getElementById('feature-error');
-  if (!grid && !learnGrid) return;
+  const cancel = document.getElementById('feature-cancel');
+  if (!document.getElementById('feature-actions') && !document.getElementById('learn-actions')) return;
 
   const buttons = Array.from(document.querySelectorAll('#feature-actions .feature-action, #learn-actions .feature-action'));
   const canControl = document.body.dataset.deviceControl === 'true';
@@ -14,6 +13,12 @@
   const RESULT_HINTS = ['舵机角度', '蜂鸣器响了一声', 'RGB 灯', '摆动完成', '跳舞动作完成',
     '叠罗汉完成', '叠罗汉已中断', '叠罗汉失败', '积木搬运工完成', '积木搬运工已中断', '积木搬运工失败',
     '已回到识别位', '动作完成', '学习模式', '扭矩'];
+
+  let runId = 0;   // 每次点击/取消都会变；旧的等待看到 runId 变了就立刻退出
+
+  function setButtons(disabled) {
+    for (const b of buttons) b.disabled = disabled;
+  }
 
   function setError(text) {
     if (!error) return;
@@ -35,9 +40,10 @@
     return {};
   }
 
-  async function waitResult(baseline, timeoutMs = 20000) {
+  async function waitResult(baseline, rid, timeoutMs = 20000) {
     const started = Date.now();
     while (Date.now() - started < timeoutMs) {
+      if (rid !== runId) return '';
       const state = await readState();
       const message = (state.message || '').trim();
       if (message && message !== baseline && RESULT_HINTS.some((h) => message.includes(h))
@@ -49,6 +55,15 @@
     return '';
   }
 
+  if (cancel) {
+    cancel.addEventListener('click', () => {
+      runId += 1;                 // 让正在等待的旧请求立刻放弃
+      setError('');
+      setButtons(false);
+      showLog('已停止等待（机械臂动作不受影响）。');
+    });
+  }
+
   if (!canControl) {
     setError('当前仅显示识别结果。请使用正式设备账号登录以控制机械臂。');
     return;
@@ -58,9 +73,10 @@
     button.disabled = false;
     button.addEventListener('click', async () => {
       if (button.disabled) return;
+      const rid = ++runId;
       const name = button.querySelector('strong')?.textContent || button.dataset.action;
       setError('');
-      for (const b of buttons) b.disabled = true;
+      setButtons(true);
       try {
         const before = await readState();
         const baseline = (before.message || '').trim();
@@ -71,17 +87,18 @@
         });
         let data = {};
         try { data = await response.json(); } catch (e) {}
+        if (rid !== runId) return;
         if (!response.ok || data.accepted === false) {
           throw new Error(data.message || data.error || '动作未被接受');
         }
         const sent = '已发送：' + name + ' · #' + (data.command_seq ?? '');
         showLog(sent);
-        const detail = await waitResult(baseline);
-        if (detail) showLog(sent + '\n' + detail);
+        const detail = await waitResult(baseline, rid);
+        if (rid === runId && detail) showLog(sent + '\n' + detail);
       } catch (err) {
-        setError(err.message || String(err));
+        if (rid === runId) setError(err.message || String(err));
       } finally {
-        for (const b of buttons) b.disabled = false;
+        if (rid === runId) setButtons(false);
       }
     });
   }
