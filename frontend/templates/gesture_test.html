@@ -89,7 +89,7 @@
       </section>
 
       <section class="gesture-result-card" style="padding:20px;margin-top:16px" id="teach-panel" aria-labelledby="teach-title">
-        <div class="section-heading"><div><h2 id="teach-title">学习模式 · 角度示教</h2><p class="muted">进入学习模式 → 手掰到目标位置 → 读取当前角度 → 记录为第 N 组 → 以后一键演示这一组角度。</p></div></div>
+        <div class="section-heading"><div><h2 id="teach-title">学习模式 · 角度示教</h2><p class="muted">进入学习模式 → 手掰到目标位置 → 退出学习模式（恢复扭矩）→ 读取当前角度 → 记录为第 N 组。学习模式下舵机不返回角度，要先退出再读。</p></div></div>
         <div class="gesture-camera-actions">
           <button id="teach-enter" type="button" class="button button-primary">进入学习模式</button>
           <button id="teach-exit" type="button" class="button button-outline">退出学习模式（恢复扭矩）</button>

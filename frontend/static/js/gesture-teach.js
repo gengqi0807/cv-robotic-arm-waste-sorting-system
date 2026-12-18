@@ -199,7 +199,9 @@
       const detail = await run('read_servo', {});
       const angles = parseAngles(detail);
       if (angles) { currentAngles = angles; showCurrent(); }
-      else if (detail) setError('收到消息但没解析出角度：' + detail);
+      else if (detail && detail.includes('None')) {
+        setError('学习模式下舵机读不到角度（全是 None）。请先点「退出学习模式（恢复扭矩）」，再点「读取当前角度」。');
+      } else if (detail) setError('收到消息但没解析出角度：' + detail);
     } catch (err) { setError(err.message || String(err)); }
   });
   btnSave.addEventListener('click', () => {
