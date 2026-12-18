@@ -7,6 +7,7 @@
   <title>手势识别测试 | 智能分拣管理</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/gesture-features.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
 </head>
 {% set can_control_device = g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only %}
@@ -58,6 +59,26 @@
           <p class="muted gesture-model-note">保持单手稳定。同一手势持续保持只触发一次。需要紧急停机时，请使用实体急停。</p>
         </section>
       </div>
+      <section class="gesture-result-card" style="padding:20px;margin-top:16px" aria-labelledby="feature-actions-title">
+        <div class="section-heading"><div><h2 id="feature-actions-title">已实现功能 · 一键演示</h2><p class="muted">点击按钮直接下发对应动作（和「课程任务演示」相同的动作）。</p></div></div>
+        <div class="action-grid" id="feature-actions">
+          <button class="action-card feature-action" data-action="read_servo" type="button" disabled><strong>读取舵机位置</strong><span>读 6 个舵机的角度</span></button>
+          <button class="action-card feature-action" data-action="buzzer" type="button" disabled><strong>蜂鸣器</strong><span>响一声，验证扩展板通信</span></button>
+          <button class="action-card feature-action" data-action="rgb" type="button" disabled><strong>RGB 灯</strong><span>依次亮红、绿、蓝</span></button>
+          <button class="action-card feature-action" data-action="wave" type="button" disabled><strong>上下左右摆动</strong><span>四个方向各摆一次</span></button>
+          <button class="action-card feature-action" data-action="dance" type="button" disabled><strong>跳舞</strong><span>执行预设动作序列</span></button>
+          <button class="action-card feature-action" data-action="grab_once" type="button" disabled><strong>夹一块积木</strong><span>回到识别位后抓取一次</span></button>
+          <button class="action-card feature-action" data-action="stack" type="button" disabled><strong>叠罗汉</strong><span>将四块积木叠成四层</span></button>
+          <button class="action-card feature-action" data-action="carry" type="button" disabled><strong>积木搬运工</strong><span>将积木搬回四周原位</span></button>
+        </div>
+        <div class="action-grid" id="learn-actions" style="margin-top:8px">
+          <button class="action-card feature-action" data-action="learn_mode" type="button" disabled><strong>学习模式</strong><span>松扭矩，可手掰机械臂调角度</span></button>
+          <button class="action-card feature-action" data-action="learn_exit" type="button" disabled><strong>退出学习模式</strong><span>恢复扭矩</span></button>
+        </div>
+        <p class="muted">进入学习模式后手掰机械臂，再点「读取舵机位置」就能看到 1-6 号舵机的当前角度。调完点「退出学习模式」。</p>
+        <p class="error-message" id="feature-error" role="alert" hidden></p>
+        <pre class="action-log" id="feature-log" aria-live="polite" hidden></pre>
+      </section>
     </main>
   </div>
 </body>

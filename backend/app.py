@@ -374,6 +374,7 @@ def create_app(
     TASK_ACTIONS = {
         "rgb", "buzzer", "read_servo", "wave", "dance",
         "grab_once", "stack", "carry", "asr",
+        "learn_mode", "learn_exit",
     }
 
     @app.post("/api/tasks/action")
