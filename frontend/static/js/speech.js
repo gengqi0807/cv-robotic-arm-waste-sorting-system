@@ -44,9 +44,22 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  async function readMessage() {
+    try {
+      const response = await fetch('/api/tasks/state', { cache: 'no-store' });
+      if (response.ok) {
+        const state = await response.json();
+        return (state.message || '').trim();
+      }
+    } catch (e) {}
+    return '';
+  }
+
   // 动作执行完后，板子会把结果写进 message（例如“舵机角度 1-6: [...]”）。
   // 这里轮询 /api/tasks/state，拿到就显示在“已执行”后面。
-  async function waitResult(timeoutMs = 15000) {
+  // baseline = 执行前的旧消息（上一个动作留下的粘性消息），必须忽略，
+  // 否则刚点完新动作、板子还没开始时就会把旧消息当成本次结果。
+  async function waitResult(baseline = '', timeoutMs = 15000) {
     const started = Date.now();
     let seen = '';
     const IGNORE = ['命令已排队', '执行中', '人脸观察位', '请登录认证', '操作员认证'];
@@ -56,7 +69,7 @@
         if (response.ok) {
           const state = await response.json();
           const message = (state.message || '').trim();
-          if (message && !IGNORE.some((w) => message.includes(w))) seen = message;
+          if (message && message !== baseline && !IGNORE.some((w) => message.includes(w))) seen = message;
           if (seen && state.is_busy === false) return seen;
         }
       } catch (e) {}
@@ -88,10 +101,11 @@
 
       output.textContent = `识别结果：${text} → 正在执行：${label}`;
       try {
+        const baseline = await readMessage();
         await runAction(action);
         if (current !== generation) return;
         output.textContent = `识别结果：${text} → 已执行：${label}`;
-        const detail = await waitResult();
+        const detail = await waitResult(baseline);
         if (current !== generation) return;
         if (detail) output.textContent += `｜${detail}`;
       } catch (error) {
