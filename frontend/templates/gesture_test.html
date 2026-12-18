@@ -82,7 +82,10 @@
         </div>
         <p class="error-message" id="feature-error" role="alert" hidden></p>
         <pre class="action-log" id="feature-log" aria-live="polite" hidden></pre>
-        <button id="feature-cancel" type="button" class="button button-outline" style="margin-top:8px">停止等待</button>
+        <div class="gesture-camera-actions" style="margin-top:8px">
+          <button id="feature-stop" type="button" class="button button-primary" disabled>停止当前动作 · 结束任务</button>
+          <button id="feature-cancel" type="button" class="button button-outline">停止等待</button>
+        </div>
       </section>
 
       <section class="gesture-result-card" style="padding:20px;margin-top:16px" id="teach-panel" aria-labelledby="teach-title">

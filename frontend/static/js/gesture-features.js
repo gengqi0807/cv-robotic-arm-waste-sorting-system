@@ -64,6 +64,56 @@
     });
   }
 
+  const stopBtn = document.getElementById('feature-stop');
+
+  async function stopCurrent() {
+    setError('');
+    const state = await readState();
+    const taskState = state.task_state;
+    if (taskState !== 'running' && taskState !== 'paused') {
+      setError('当前没有正在执行的任务（状态：' + (taskState || '未知') + '）。');
+      return;
+    }
+    const requestId = globalThis.crypto?.randomUUID?.() ||
+      ('req-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+    const response = await fetch('/api/tasks/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        command: 'finish',
+        task_mode: state.task_mode === 'single' ? 'single' : 'continuous',
+        request_id: requestId,
+        return_to_initial: true,
+      }),
+    });
+    let data = {};
+    try { data = await response.json(); } catch (e) {}
+    if (!response.ok || data.accepted === false) {
+      throw new Error(data.message || data.error || '停止请求未被接受');
+    }
+    runId += 1;               // 取消之前的等待
+    setButtons(false);        // 恢复可点，可立即重新开始
+    let text = '已发送停止请求 · #' + (data.command_seq ?? '') + '\n等待机械臂结束当前动作并回到初始位…';
+    showLog(text);
+    for (let i = 0; i < 60; i++) {
+      await sleep(500);
+      const s = await readState();
+      const msg = (s.message || '').trim();
+      if ((s.task_state === 'finished' || s.task_state === 'idle') && !s.reset_pending) {
+        text = '已结束 · 状态 ' + s.task_state + (msg ? '\n' + msg : '');
+        break;
+      }
+    }
+    showLog(text);
+  }
+
+  if (stopBtn) {
+    if (canControl) stopBtn.disabled = false;
+    stopBtn.addEventListener('click', () => {
+      stopCurrent().catch((err) => setError(err.message || String(err)));
+    });
+  }
+
   if (!canControl) {
     setError('当前仅显示识别结果。请使用正式设备账号登录以控制机械臂。');
     return;
