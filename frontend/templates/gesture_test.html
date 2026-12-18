@@ -9,6 +9,7 @@
   <script src="{{ url_for('static', filename='js/speech.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-features.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/gesture-teach.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
 </head>
 {% set can_control_device = g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only %}
@@ -79,14 +80,25 @@
           <button class="action-card feature-action" data-action="stack" type="button" disabled><strong>叠罗汉</strong><span>将四块积木叠成四层</span></button>
           <button class="action-card feature-action" data-action="carry" type="button" disabled><strong>积木搬运工</strong><span>将积木搬回四周原位</span></button>
         </div>
-        <div class="action-grid" id="learn-actions" style="margin-top:8px">
-          <button class="action-card feature-action" data-action="learn_mode" type="button" disabled><strong>学习模式</strong><span>松扭矩，可手掰机械臂调角度</span></button>
-          <button class="action-card feature-action" data-action="learn_exit" type="button" disabled><strong>退出学习模式</strong><span>恢复扭矩</span></button>
-        </div>
-        <p class="muted">进入学习模式后手掰机械臂，再点「读取舵机位置」就能看到 1-6 号舵机的当前角度。调完点「退出学习模式」。</p>
         <p class="error-message" id="feature-error" role="alert" hidden></p>
         <pre class="action-log" id="feature-log" aria-live="polite" hidden></pre>
         <button id="feature-cancel" type="button" class="button button-outline" style="margin-top:8px">停止等待</button>
+      </section>
+
+      <section class="gesture-result-card" style="padding:20px;margin-top:16px" id="teach-panel" aria-labelledby="teach-title">
+        <div class="section-heading"><div><h2 id="teach-title">学习模式 · 角度示教</h2><p class="muted">进入学习模式 → 手掰到目标位置 → 读取当前角度 → 记录为第 N 组 → 以后一键演示这一组角度。</p></div></div>
+        <div class="gesture-camera-actions">
+          <button id="teach-enter" type="button" class="button button-primary">进入学习模式</button>
+          <button id="teach-exit" type="button" class="button button-outline">退出学习模式（恢复扭矩）</button>
+          <button id="teach-read" type="button" class="button button-outline">读取当前角度</button>
+          <button id="teach-save" type="button" class="button button-primary">记录为第 <span id="teach-next-no">1</span> 组</button>
+        </div>
+        <p id="teach-current"><strong>当前角度：</strong>未读取</p>
+        <p class="error-message" id="teach-error" role="alert" hidden></p>
+        <p class="muted" id="teach-status" role="status"></p>
+        <p class="muted" id="teach-raw" style="font-size:12px"></p>
+        <div id="teach-groups" aria-live="polite"></div>
+        <button id="teach-clear" type="button" class="button button-outline" style="margin-top:8px">清空全部记录</button>
       </section>
     </main>
   </div>
