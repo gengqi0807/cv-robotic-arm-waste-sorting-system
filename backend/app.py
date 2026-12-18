@@ -374,7 +374,7 @@ def create_app(
     TASK_ACTIONS = {
         "rgb", "buzzer", "read_servo", "wave", "dance",
         "grab_once", "stack", "carry", "asr",
-        "learn_mode", "learn_exit", "apply_pose",
+        "learn_mode", "learn_exit", "apply_pose", "recover",
     }
 
     @app.post("/api/tasks/action")
@@ -394,9 +394,11 @@ def create_app(
             raise RequestError("args 必须是 JSON 对象。")
 
         with bridge_lock:
-            gate_error = startup_gate()
-            if gate_error:
-                return gate_error
+            # 恢复动作（recover）专门用来从“未到人脸观察位”的故障里出来，不经过 startup_gate
+            if action != "recover":
+                gate_error = startup_gate()
+                if gate_error:
+                    return gate_error
             online = (
                 bridge["last_seen_monotonic"] is not None
                 and monotonic_time.monotonic() - bridge["last_seen_monotonic"] <= 5
