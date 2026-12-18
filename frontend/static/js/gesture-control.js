@@ -1,7 +1,7 @@
 /* Held poses trigger once; physical emergency stop remains necessary. */
 class GestureControl {
   constructor(send, changed, enabled = false) {
-    this.send=send; this.changed=changed; this.features=['连续分拣','单次分拣','叠罗汉','积木搬运工','语音识别','表情互动'];
+    this.send=send; this.changed=changed; this.features=['连续分拣','单次分拣','叠罗汉','积木搬运工','表情互动'];
     this.index=0; this.enabled=enabled; this.last=null; this.pending=false;
   }
   reset(){this.last=null;}

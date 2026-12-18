@@ -119,8 +119,6 @@
       stopRequestPending = true;
       try {
         const stoppingTask = sendTaskCommand('finish', taskMode);
-        fetch('/api/speech/stop', {method: 'POST'}).catch(() => {});
-        window.RobotSpeech?.stop();
         const response = await stoppingTask;
         const result = await response.json();
         if (!response.ok || !result.accepted) {
@@ -148,7 +146,6 @@
       expressionStatus.textContent = '请面向电脑摄像头微笑。';
       return '表情互动已开启，张掌可关闭。';
     }
-    if(index===4){ await window.RobotSpeech.start(); return; }
     const sent = index < 2 ? await sendTaskCommand('start', taskMode) : await fetch('/api/tasks/action', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
