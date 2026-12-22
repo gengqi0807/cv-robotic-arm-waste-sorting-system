@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import io
 import json
 
-ROBOT_ROOT = Path(__file__).resolve().parents[1] / 'robot'
+ROBOT_ROOT = Path(__file__).resolve().parents[1] / 'RobotArm-a/RobotArm-a'
 ROBOT_PACKAGE = ROBOT_ROOT / 'ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5'
 sys.path.insert(0, str(ROBOT_PACKAGE))
 from startup_auth import face_pose, move_verified
@@ -26,7 +26,7 @@ class StartupAuthTests(unittest.TestCase):
     def test_failed_feedback_cannot_report_ready(self):
         arm = Mock()
         arm.Arm_serial_servo_read.return_value = None
-        clock = iter([0, 0.1, 4, 4.1, 4.2, 8])
+        clock = iter([0, 0.1, 4])
         with self.assertRaisesRegex(RuntimeError, '禁止认证'):
             move_verified(arm, [90]*5, sleep=lambda _: None, clock=lambda: next(clock))
 

@@ -11,8 +11,6 @@
 *.bin  binary
 *.zip  binary
 *.rar  binary
-*.so   binary
-*.STL  binary
 
 # 脚本用 LF
 *.py   text eol=lf

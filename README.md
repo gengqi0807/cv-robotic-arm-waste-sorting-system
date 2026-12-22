@@ -1,169 +1,137 @@
-# 基于计算机视觉的智能机械臂垃圾分拣与管理系统
+# 智能机械臂垃圾分拣与管理系统
 
-同一仓库管理电脑端页面、业务 API 和 Linux 机械臂程序。本次 `main` 合并本地最新 `lty`（包含 `gengqi` 的更新），机械臂源码来自终版 `D:/code/python/RobotArm-a`。
+`gengqi` 合并 FXH 页面、人脸登录与角色权限，保留 MediaMTX / FFmpeg / WebRTC 视频工具。
 
-## 目录与部署位置
+## 部署结构
 
-| 目录 | 运行位置与用途 |
-| --- | --- |
-| `frontend/` | 电脑：页面、人脸采集、手势识别、实时视频播放器 |
-| `backend/` | 电脑：Flask API、人脸及表情识别、会话权限、任务控制、MySQL 记录 |
-| `tools/start_video.py` | 电脑：FFmpeg 拉取机械臂 MJPEG，MediaMTX 分发 WebRTC |
-| `robot/` | Linux/ARM64 机械臂：ROS 2、Ascend 视觉推理、舵机控制、示教、设备声卡语音 |
-| `tests/`、`robot/tests/` | 不连接真实硬件的自动化测试 |
-| `arm/` | 历史代码快照，仅供参考，实机统一部署 `robot/` |
+| 位置 | 职责 | 默认端口 |
+|---|---|---|
+| 本仓库 frontend/ | 页面、浏览器摄像头采集、同源 API 转发 | 5000 |
+| RobotArm-a/web_api/ | 业务 API、人脸模型与匹配、会话、MySQL | 5002 |
+| RobotArm-a 原有 ROS 程序 | 检测、抓取、命令轮询、MJPEG 视频源 | 视频 5001 |
+| tools/start_video.py | 电脑 FFmpeg 编码和 MediaMTX 分发 | RTSP 8554、WHEP 8889、ICE 8189 |
 
-机械臂不运行 MySQL，不需要安装电脑端人脸/手势依赖。电脑默认通过 `python app.py` 同时运行页面和业务 API；`--frontend-only` 仅用于另有业务 API 的特殊部署。
+完整后端在 `D:/code/python/robotic-arm/RobotArm-a/web_api`，Linux 对应 `/home/HwHiAiUser/RobotArm-a/web_api`。模型及特征在其中的 `data/faces/`，不放入前端仓库。API 独立启动，不导入 ROS、不启动舵机。原始 RobotArm 不修改。
 
-## 一、电脑首次准备（PowerShell）
+浏览器经电脑 `/api/*` 同源转发到 `BACKEND_URL`。Cookie 会话和操作员/班组长/维护员权限由后端维护。视频配置在电脑生成，WHEP 指向电脑 MediaMTX。
 
-以下命令在仓库根目录执行，建议使用 Python 3.12，保留原有可用环境即可，不要求创建 `.venv`。
+## 电脑摄像头联调
+
+后端终端（代码仍位于 RobotArm-a）：
+
+```powershell
+cd D:\code\python\robotic-arm\RobotArm-a\web_api
+python -m pip install -r backend/requirements-face.txt
+# 首次建表和准备四名成员账号；保留已有分拣数据
+python -m backend.db.init_db
+python setup_face_demo.py
+python run_backend.py
+```
+
+前端终端：
+
+```powershell
+cd D:\code\python\cv-robotic-arm-waste-sorting-system
+python -m pip install -r requirements.txt
+python app.py
+```
+
+前端 `.env` 使用 `BACKEND_URL=http://127.0.0.1:5002`。后端 `.env` 启用 `WEB_AUTH_REQUIRED=1`、`FACE_IMAGE_LOGIN_ENABLED=1`、`FACE_THRESHOLD=0.45`，并默认 `FACE_CAMERA_SOURCE=robot`；电脑临时人脸测试可显式改为 `browser`。数据库填 `web_api/backend/db/config.ini`。两份配置独立，不公开令牌、密码或特征。
+
+打开 **http://127.0.0.1:5000/login**，默认从机械臂人脸观察位自动识别，无需开启电脑摄像头。登录成功显示姓名和身份，再进入角色页。明确将 `FACE_CAMERA_SOURCE=browser` 时，登录页改用电脑摄像头。
+
+| 账号 | 角色 | 登录后页面 |
+|---|---|---|
+| geng-qi（耿绮） | manager | 运营统计 |
+| zuo-yiwei（左逸伟） | maintainer | 设备维护 |
+| liu-tianyue（刘天悦） | operator | 分拣工作台 |
+| fei-xianghong（费翔鸿） | operator | 分拣工作台 |
+
+登录后可进入「手势测试」页面，使用电脑摄像头。测试页只显示识别结果和映射，不发送任务命令；拇指上/下映射上一/下一功能，张掌映射确认，握拳映射启动。
+
+YuNet 检测 + SFace INT8 特征匹配；0.45 是余弦距离阈值，越小越相似。没有活体检测。无脸、多脸、陌生人不应获得会话。模型加载及接口测试不能代替真人准确率测试。重新采集见 [PHOTO_GUIDE.md](PHOTO_GUIDE.md)，其中命令从 RobotArm-a/web_api 执行。
+
+## Linux 机械臂部署
+
+完整同步 `web_api`（含本地模型及许可证），按该目录 README 创建 Python 3.10 独立虚拟环境，避免改变 Ascend/ROS 依赖。后端设 `BACKEND_HOST=0.0.0.0`，电脑前端设 `BACKEND_URL=http://192.168.137.100:5002`。
+
+桥接程序 `ROBOT_BRIDGE_URL` 指向 `http://127.0.0.1:5002` 或同一 API 的可达地址，令牌与后端一致。四台电脑可配置同一机械臂 API，无需将业务后端绑定某台 101/102/103/104 电脑。任务队列在内存，API 只启动一份。MySQL 若仍在电脑，机械臂数据库配置需填写电脑可达地址与授权，不能沿用 Linux 本机 127.0.0.1。
+
+## 视频与页面
+
+保留 [MediaMTX 说明](docs/MediaMTX视频接入.md) 中的链路。API 迁移不会自动启动视频或机械臂动作。
+
+```powershell
+python tools/start_video.py --pc-ip 192.168.137.101 --robot-ip 192.168.137.100
+```
+
+网页切换「接口联调」，支持 WebRTC/JPEG 及重连。任务视频与默认人脸登录使用机械臂摄像头；手势测试使用电脑摄像头。保留记录查询、统计、任务与课程演示 UI；表情互动仍含模拟接口，不能视为真实表情动作已完成。
+
+`arm/` 是历史快照，实机使用独立 RobotArm-a，勿跨版本覆盖控制、标定和模型。
+
+## 测试
+
+```powershell
+python -m unittest discover -s tests -v
+node --test tests/webrtc-player.test.cjs tests/login.test.cjs tests/gesture-test.test.cjs
+```
+
+测试默认从相邻 RobotArm-a/web_api 导入业务源码，可用 `ROBOT_WEB_API_ROOT` 指定。普通 `python app.py` 可独立部署，仅需 Flask 和远程 API。
+
+## 启动认证与机械臂人脸观察位
+
+实机流程已改为：启动 API → 机器人复用叠罗汉 ready → 到位验证 → 自动人脸认证 → 操作员显式启动 → 返回分拣观察位。启动不自动抓取。Linux API 使用 `bash web_api/run_robot_api.sh`，机器人在 ros-arm-env 使用 `bash start_authenticated_robot.sh`；电脑前端 BACKEND_URL 指向机械臂 5002。详见 RobotArm-a/启动认证与观察位说明.md。
+
+部署模式从机械臂相机认证，登录页不打开电脑摄像头；本机临时测试仍用 `python run_backend.py` 和 browser 相机配置，不会驱动机械臂。
+
+## 本机手势测试（2026-12-04）
+
+人脸默认使用机械臂摄像头，手势测试使用电脑浏览器摄像头。正常登录后访问 http://127.0.0.1:5000/gesture-test，允许摄像头，保持单手稳定。模型在电脑本机 Flask 推理，两帧稳定后显示配置映射。首次模型加载可能需要几十秒。无手、多手或低置信度不显示操作。
+
+当前只显示映射，不发送实际任务命令、不切换任务功能。若要单独联调电脑相机而设备尚未就绪，可使用已有密码/工牌备用认证后进入页面；不需要为了测试而关闭认证。手势依赖在电脑安装 `python -m pip install -r requirements-gesture.txt`，机械臂无需安装 MediaPipe/scikit-learn/joblib。手势图片不传往机械臂，电脑仅向业务后端查询登录状态；真人手势准确率仍待实测。
+
+## 当前手势部署（2026-12-04）
+
+手势推理与模型统一位于本电脑项目：frontend/gesture_recognition.py、frontend/gesture_api.py、data/gestures/。模型本地保存，不进入 Git。机械臂业务后端不再处理 /api/gesture/recognize；电脑 Flask 拦截该地址本地执行，仅登录状态校验请求 /api/web/context 发往机械臂，图片始终留在电脑。人脸认证和机械臂任务仍保持原架构。
+
+电脑运行：
 
 ```powershell
 cd D:\code\python\cv-robotic-arm-waste-sorting-system
 python -m pip install -r requirements-gesture.txt
-Copy-Item .env.example .env
-Copy-Item backend/db/config.example.ini backend/db/config.ini
+$env:BACKEND_URL="http://192.168.137.100:5002"
+python app.py
 ```
 
-复制命令仅用于首次准备，已有 `.env`、数据库配置请保留。编辑 `backend/db/config.ini` 填写本机 MySQL 凭据；数据库名固定为 `garbage_sorting`。MySQL 需在电脑上处于运行状态；本分支启动代码未包含自动启动 MySQL 服务的逻辑。Windows 服务未启动时，使用管理员 PowerShell 执行 `Start-Service <实际MySQL服务名>`，服务名可用 `Get-Service *mysql*` 查询。
+登录后打开 http://127.0.0.1:5000/gesture-test。电脑须使用 Python 3.10–3.12（推荐已有 Python 3.12）。现有 OpenCV/依赖如果已能加载模型，不必为了测试重复安装。只需要普通页面时继续安装 requirements.txt。不因本项任务修改机械臂 Python 环境；旧版可选 requirements-gesture.txt 留作历史文件，无需在机械臂执行。
 
-仅首次建库/补充表结构：
+## 独立启动与相机回退
+
+只运行 `python app.py` 也能打开登录页。登录时先探测机械臂后端及人脸观察位画面，画面可用优先用机械臂摄像头；后端不可达/画面未就绪自动改用电脑摄像头和本地 data/faces 模型认证。无需机械臂或数据库即可登录本机手势测试页。本机模式单独显示“本机测试”，四名登记人员保持原姓名和角色；签名会话 Cookie 与机械臂登录分开，服务重启需重新登录。
+
+本机认证只授予本机测试权限，不转发任务操作、不读取或伪造真实数据库记录。连接设备后退出本机登录，再登录机械臂完成设备认证。模型和登记特征仅本地保存，未提交 Git；换电脑须另行复制 data/faces 和 data/gestures。电脑摄像头须通过 localhost/127.0.0.1 或 HTTPS 授权。
 
 ```powershell
-python -m backend.db.init_db --dry-run
-python -m backend.db.init_db
+cd D:\code\python\cv-robotic-arm-waste-sorting-system
+python app.py
 ```
 
-先核对输出及已有数据库备份，不要删除现有数据库。此脚本使用 `CREATE TABLE IF NOT EXISTS`；已有旧表的字段迁移应按实际差异处理，不能用删库代替迁移。
+打开 http://127.0.0.1:5000/login，成功后自动进入 http://127.0.0.1:5000/gesture-test。无需运行 RobotArm-a/web_api。首次电脑依赖安装 `python -m pip install -r requirements-gesture.txt`，它同时包含人脸所需 OpenCV/numpy。未连接设备时密码/工牌不能向设备校验，请使用本机人脸认证。
 
-在 `.env` 设置非空的 `ROBOT_BRIDGE_TOKEN`，与机械臂配置一致。私有令牌、数据库密码、人脸照片及特征文件均不提交 Git。
+## 当前交互（2026-12-04）
 
-### 模型与本地资源
+当前人脸和手势均固定用电脑摄像头，不随设备在线状态切到机械臂相机。登录页点击“开始识别”后才开启摄像头及连续识别。先过滤过小人脸，剩余有效脸必须恰好一张；有效多脸拒绝，不做人体人数检测。
 
-Git 不包含大模型及成员生物特征数据。新克隆后需从项目已有可信资源恢复到以下位置；这些资源缺失时，不能仅凭源码完成登录或识别。
+手势页已接入四个功能选择：连续分拣、单次分拣、叠罗汉、积木搬运工。拇指上/下选择功能，张掌确认，10 秒内握拳启动。功能切换或停止识别会取消确认，同一手势持续保持只触发一次。真实控制默认关闭，必须设备操作员会话且手动启用；发送前校验设备在线/空闲，后端继续验证权限。本机测试登录不向设备发指令，因此本机登录用户只能验证选择与确认提示。需要后续连接设备认证才能现场验收真实动作。
 
-| 资源 | 放置位置 |
-| --- | --- |
-| YuNet、SFace、人脸登记特征及成员照片/登记清单 | `data/faces/`：`face_detection_yunet_2023mar.onnx`、`face_recognition_sface_2021dec_int8.onnx`、`face_embeddings.npz` 等；采集见 [PHOTO_GUIDE.md](PHOTO_GUIDE.md) |
-| 手势分类器与关键点模型 | `data/gestures/custom_gesture_classifier_svm.joblib`、`data/gestures/hand_landmarker.task` |
-| 四类积木视觉模型 | `robot/ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5/model/yolov5s_bs1.om`；类别表已随源码保留 |
-| 设备声卡语音模型 | `robot/speech_recognition/offline_encoder.om`；`vocab.txt` 已保留 |
-| MediaMTX / FFmpeg | 默认从电脑 `D:/tool` 搜索，或通过 `.env` 指定 exe 路径 |
+本次可执行的本机专项测试：14 项 JavaScript、3 项独立前端回退测试、1 项有效人脸过滤测试通过。原 RobotArm-a/web_api 路径当前不存在，整套依赖该历史路径的后端测试未重新运行，不代表设备端已验证。
 
-手势分类器依赖 scikit-learn 1.5.1，按依赖清单安装，避免不同版本加载持久化模型。仅加载可信来源的 joblib。表情互动使用 YuNet 与 OpenCV 的微笑分类器，实际行为以当前页面功能为准。
+## 网页与实时视频一起启动
 
-## 二、启动电脑端
+运行 `python app.py --video` 同时启动 Flask 和 MediaMTX/FFmpeg。默认机器人 IP 为 192.168.137.100，按本机到机器人路由自动选择电脑地址；多网卡/VPN 选错时用 `--pc-ip 192.168.137.101` 显式指定。可用 `--robot-ip` 指定机器人地址。只运行 `python app.py` 仍为无视频工具的独立前端测试。
 
-```powershell
-python app.py --video
-```
+Ctrl+C 停止网页与本次启动的视频子进程；视频启动失败时网页继续运行并显示终端错误，端口冲突不抢占。仍须先启动机器人端相机/后端，电脑已配置固定令牌及 D:/tool 的工具。本次静态及视频模块 7 项测试通过，未执行实机推流。
 
-打开 **http://127.0.0.1:5000/login**。点击“开始识别”后使用电脑摄像头登录；人脸、手势均默认使用电脑摄像头。允许浏览器摄像头权限，电脑本地访问优先使用 localhost/127.0.0.1。默认拒绝多张有效人脸，过滤过小人脸。人脸认证不等同于活体检测。
+## 数据库归属修正
 
-`--video` 已在同一进程启动视频管理线程，无需再开终端执行推流脚本。多网卡时可明确指定：
-
-```powershell
-python app.py --video --pc-ip 192.168.137.101 --robot-ip 192.168.137.100
-```
-
-电脑可使用 101/102/103/104 中自己的地址。机械臂未启动时视频线程会重连；页面仍可打开，但真实设备任务需要设备就绪。只进行页面/本地摄像头测试可运行 `python app.py`。
-
-| 成员 | 身份 |
-| --- | --- |
-| 耿绮 | 班组长 manager |
-| 左逸伟 | 维护员 maintainer |
-| 费翔鸿、刘天悦 | 操作员 operator |
-
-四名成员均有任务操作权限，账号管理由班组长使用。人脸登记、会话及账号资料由电脑业务后端管理。
-
-## 三、机械臂部署与首次构建（Linux Bash）
-
-将仓库 **`robot/` 的内容**同步到机械臂 `/home/HwHiAiUser/RobotArm-a/`。保留设备自己的模型、令牌和标定配置，不能用示例覆盖。不要上传 Windows 下的 `build/`、`install/`、缓存或备份。
-
-机械臂须已具备 ROS 2 Humble、`ros-arm-env`、Arm_Lib/I2C、Ascend ACL/ais_bench、OpenCV、torch/torchaudio 和 ALSA `arecord`。这些依赖与设备架构绑定，沿用已验证环境，不运行电脑端 pip 安装命令。
-
-新部署或 ROS 接口缺失时，在机械臂新终端构建（不是 Windows）：
-
-```bash
-cd /home/HwHiAiUser/RobotArm-a/ros2_dofbot_ws
-source /opt/ros/humble/setup.bash
-/usr/bin/python3 -m colcon build --symlink-install --packages-select dofbot_info dofbot_moveit
-```
-
-须使用具备 colcon 依赖的系统 Python。仓库保留了设备原有 `libdofbot_kinemarics.so`（ARM64），它不适用于 Windows/x86；厂商组件的使用与再分发以原许可为准。逆解服务通过 ROS 包目录查找 URDF，不再要求旧 `RobotArm/` 路径。C++ 修改需重新构建。启动脚本会校验 `Kinemarics` 接口，若复用旧工作空间须确认版本一致。
-
-首次创建机械臂令牌配置：
-
-```bash
-cd /home/HwHiAiUser/RobotArm-a
-cp robot_bridge.env.example robot_bridge.env
-# 编辑 robot_bridge.env，令牌必须与电脑 .env 完全一致
-```
-
-默认按 SSH 来源识别本次电脑 IP，不需要为四台电脑改代码。若包目录中留有旧 `robot_bridge.env`，应与根目录配置统一；程序优先读取离模块最近的配置。
-
-## 四、启动机械臂
-
-先启动电脑 API，再通过该电脑 SSH 到机械臂：
-
-```bash
-conda activate ros-arm-env
-cd /home/HwHiAiUser/RobotArm-a
-bash start_system.sh --check-only
-bash start_system.sh
-```
-
-非 SSH 启动或需要指定电脑时：
-
-```bash
-bash start_system.sh --pc-ip 192.168.137.101
-```
-
-`--check-only` 仅校验电脑 `/api/web/context` 可达且启用认证，不证明数据库、模型、舵机或视频已通过实机测试。正常启动加载 ROS/视觉程序、机械臂认证观察位以及设备声卡语音服务；启动可能移动机械臂，应清空运动空间并停止其他控制/示教进程。网页认证成功并显式启动任务后执行抓取。
-
-语音使用机械臂声卡，不调用电脑麦克风；声卡编号由 `arecord -l` 确认，必要时在启动前设置：
-
-```bash
-export ROBOT_AUDIO_DEVICE=plughw:1,0
-bash start_system.sh
-```
-
-语音服务日志在 `runtime/speech.log`。当前服务包含分拣、停止、叠罗汉、搬运、跳舞等词语的动作匹配；是否下发动作仍受电脑 API 登录权限和任务状态约束。识别文本不等于动作执行成功。
-
-## 五、任务、手势与抓取策略
-
-- 拇指向上/向下：上一个/下一个功能；握拳：启动所选功能；五指张开：停止。页面显示手部关键点与识别状态。停止命令不能代替硬件断电急停。
-- 识别框由机械臂处理后进入视频：机械臂摄像头 → HTTP MJPEG → 电脑 FFmpeg/RTSP → MediaMTX/WebRTC → 浏览器。
-- 当前终版配置关闭垂直 90°下抓，并排紧邻目标使用默认夹取；保留倾斜目标的示教旋转修正和默认回退策略。示教点与标定参数对应原设备，换机需复核。
-- 单舵机、六舵机及数组写入均有 I2C 重试；最终失败必须进入失败处理。写入成功或夹爪角度到位不能直接证明抓到了物体，日志需区分失败、未核验与已核验结果。
-
-## 六、连接与排错
-
-| 现象 | 检查点 |
-| --- | --- |
-| `--check-only` 超时 | 电脑 API 是否监听 `0.0.0.0:5000`；SSH 来源 IP 是否正确；Windows 防火墙允许局域网 TCP 5000 |
-| HTTP 401/设备不在线 | 两端令牌是否一致；是否误用 `--frontend-only`；设备桥接心跳是否成功 |
-| `Kinemarics` 导入失败 | 在 Linux 构建 ROS 接口并 source 对应 install；不要同步 Windows 安装目录 |
-| 没有实时视频 | 查看 `runtime/video/ffmpeg.log`、`mediamtx.log`；设备 5001 是否就绪；WHEP 8889 和 ICE UDP 8189 是否可达 |
-| 端口 8554 已占用 | 停止同一电脑旧的视频服务，避免同时运行独立推流和 `app.py --video` |
-| 人脸/手势加载失败 | 检查私有本地资源、相机权限和固定依赖版本，不能把加载失败当成识别失败 |
-| 夹爪不动、I2C error | 检查电源、线路、并发控制程序；检查重试后反馈。不能靠无限重发掩盖硬件故障 |
-
-端口：电脑 TCP 5000（API）、8554（RTSP）、8889（WHEP）与 UDP 8189（ICE）；设备 TCP 5001（MJPEG）、5003（语音）。MySQL 留在电脑，默认 3306，无需向机械臂开放。
-
-## 七、离线测试与版本提交
-
-在电脑仓库根目录执行，不启动电机或初始化数据库：
-
-```powershell
-python -m unittest discover -s tests -v
-python -m unittest discover -s robot/tests -v
-node --test tests/login.test.cjs tests/gesture-test.test.cjs tests/gesture-control.test.cjs tests/webrtc-player.test.cjs
-```
-
-这些检查不能替代机械臂上的 ROS 编译、真实抓取、NPU/声卡以及浏览器网络联调。
-
-仓库忽略 `.env`、`robot_bridge.env`、数据库密码、模型权重、人脸数据、运行日志、构建产物及本地 HTTPS 身份文件。旧版本曾跟踪 `auto.key`，本次停止跟踪但历史仍存在；请重新生成对应本地证书/私钥后再用于需要 HTTPS 的场景，不要继续复用已公开的私钥。第三方 SDK、模型及库遵循各自许可证；本项目尚未统一声明再分发许可。
-
-本次文件清单及已知测试基线见 [main 整合记录](docs/main-integration.md)。机械臂 102 项历史测试目前有 25 个失败、2 个错误，原终版目录复跑结果相同；不能视为整套测试已通过。
+机械臂启动不再运行 Flask/MySQL 预检。电脑运行 `python app.py --with-backend --video` 在 5000 同时提供页面和业务 API；仅电脑访问其本机 MySQL。数据库配置在 backend/db/config.ini 或电脑 .env 的 MYSQL_*。机械臂同步 tools/start_system.py 和 start_authenticated_robot.sh 后执行 bash start_system.sh，自动使用 SSH 来源电脑的 5000 API，或用 --pc-ip 显式指定。机械臂不需要 MySQL、PyMySQL 或数据库账号；已安装的 PyMySQL 无需卸载。

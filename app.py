@@ -1,8 +1,15 @@
 """PC frontend and business API; robot runs ROS, camera and motion only."""
 import os
+from pathlib import Path
+import sys
 
 # Keep the historical create_app factory for integration tests and diagnostics.
 # By default app.py serves both frontend and business API on port 5000.
+api_root = Path(os.environ.get('ROBOT_WEB_API_ROOT',
+    str(Path(__file__).resolve().parent.parent / 'robotic-arm/RobotArm-a/web_api')))
+if api_root.is_dir() and not Path(__file__).with_name('backend').is_dir():
+    sys.path.insert(0, str(api_root))
+
 from flask import request
 from werkzeug.test import Client
 

@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 from app import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'robot/ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5'))
+sys.path.insert(0, str(ROOT / 'arm/dofbot_garbage_yolov5'))
 from video_source import LatestCamera, VideoSource
 
 spec = importlib.util.spec_from_file_location('start_video', ROOT / 'tools/start_video.py')
@@ -85,7 +85,7 @@ class VideoConfigTests(unittest.TestCase):
             stop_after.set()
             return False, None
         capture.read.side_effect = read
-        source = Mock(annotated_at=0.0)
+        source = Mock()
         camera = LatestCamera(capture, source)
         try:
             self.assertTrue(stop_after.wait(1))

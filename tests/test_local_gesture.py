@@ -28,6 +28,7 @@ class LocalGestureTests(unittest.TestCase):
         self.assertEqual(len(calls),1)
 
     def test_remote_backend_exposes_no_gesture_inference(self):
+        from app import api_root
         from backend.app import create_app as create_backend
         app = create_backend({'TESTING':True}, connection_factory=lambda: None)
         self.assertEqual(app.test_client().post('/api/gesture/recognize').status_code,404)

@@ -73,26 +73,3 @@ data/faces_acceptance/
 data/gestures/
 
 RobotArm-a
-
-# Local TLS identity; never publish private keys
-auto.key
-auto.crt
-*.pem
-
-# Robot deployment outputs and backups
-robot/**/build/
-robot/**/install/
-robot/**/log/
-robot/**/.ipynb_checkpoints/
-robot/**/*.bak*
-robot/**/*.before_*
-robot/**/*.wav
-robot/**/*.tar.gz
-robot/**/*.zip
-robot/**/*.npz
-
-# Required vendor ARM64 runtime library and public class labels
-!robot/ros2_dofbot_ws/src/dofbot_moveit/lib/libdofbot_kinemarics.so
-!robot/ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5/model/
-robot/ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5/model/*
-!robot/ros2_dofbot_ws/src/dofbot_garbage_yolov5/dofbot_garbage_yolov5/model/coco_names.txt
