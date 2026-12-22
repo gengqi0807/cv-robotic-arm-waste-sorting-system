@@ -1,0 +1,6 @@
+# Optional static-gesture dependencies; use python -m pip in the chosen environment.
+-r requirements-face.txt
+numpy>=1.26.4,<2
+scikit-learn==1.5.1
+joblib>=1.3,<2
+mediapipe==0.10.30
