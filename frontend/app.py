@@ -20,7 +20,7 @@ NAVIGATION = (
     ("stats_page", "▥", "运营统计", ("manager",), True),
     ("tasks_page", "▷", "分拣工作台", ROLES, True),
     ("monitor_page", "◎", "实时监控", ROLES, True),
-    ("expression_page", "☺", "表情互动", ("operator",), False),
+    ("expression_page", "☺", "表情互动", ROLES, False),
     ("users_page", "⚙", "账号管理", ("manager",), False),
     ("maintain_page", "⚒", "设备维护", ("maintainer",), False),
     ("gesture_test_page", "✋", "手势测试", ROLES, True),

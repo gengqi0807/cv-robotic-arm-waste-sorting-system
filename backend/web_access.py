@@ -383,13 +383,13 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
                 "action_id": "smile_wave", "updated_at": None}
 
     @app.get("/api/expression/config")
-    @require_role("operator")
+    @require_role(*ROLES)
     def get_expression_config():
         with closing(open_connection()) as connection, connection.cursor() as cursor:
             return jsonify(get_config(cursor))
 
     @app.post("/api/expression/config")
-    @require_role("operator")
+    @require_role(*ROLES)
     def update_expression_config():
         same_origin()
         payload = json_object("expression_config")
@@ -410,7 +410,7 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
                        updated_at=timestamp)
 
     @app.get("/api/expression/log")
-    @require_role("operator")
+    @require_role(*ROLES)
     def get_expression_log():
         with closing(open_connection()) as connection, connection.cursor() as cursor:
             cursor.execute("SELECT * FROM `expression_log` WHERE `operator_id` = %s "
@@ -418,7 +418,7 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
             return jsonify(items=cursor.fetchall())
 
     @app.post("/api/expression/trigger")
-    @require_role("operator")
+    @require_role(*ROLES)
     def trigger_expression():
         same_origin()
         payload = json_object("expression")
@@ -450,7 +450,7 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
         return jsonify(triggered=result == "success", simulated=True, result=result, action_id=config["action_id"])
 
     @app.post("/api/expression/recognize")
-    @require_role("operator")
+    @require_role(*ROLES)
     def recognize_expression():
         same_origin()
         if request.mimetype != "image/jpeg":

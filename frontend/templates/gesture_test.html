@@ -47,7 +47,7 @@
             <span id="gesture-control-message" role="status">{{ '拇指切换功能 → 握拳启动，张掌停止。' if can_control_device else '当前仅显示手势识别结果。请使用正式设备账号登录以控制机械臂。' }}</span>
             <div id="gesture-expression-panel" hidden>
               <p id="gesture-expression-status" role="status"></p>
-              {% if g.web_user and g.web_user.role == 'operator' and not g.web_context.local_only %}
+              {% if g.web_user and not g.web_context.local_only %}
                 <a href="{{ url_for('expression_page') }}">设置表情互动授权与动作</a>
               {% endif %}
             </div>
