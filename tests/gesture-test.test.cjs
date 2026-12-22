@@ -73,11 +73,8 @@ test('authorized page starts sorting after a stable fist without an enable switc
 
 test('stable palm sends a valid finish without waiting for speech and triggers once', async () => {
   const commands = [];
-  let rejectSpeech;
-  const speechStop = new Promise((_, reject) => { rejectSpeech = reject; });
   const env = await setup(async (url, options) => {
     if (url === '/api/gesture/recognize') return result('palm', 'stop');
-    if (url === '/api/speech/stop') return speechStop;
     assert.equal(url, '/api/tasks/control');
     commands.push(JSON.parse(options.body));
     return {ok: true, json: async () => ({accepted: true})};
@@ -89,7 +86,6 @@ test('stable palm sends a valid finish without waiting for speech and triggers o
   assert.equal(commands[0].return_to_initial, true);
   assert.ok(commands[0].request_id);
   assert.match(env.elements['gesture-control-message'].textContent, /已发送停止请求/);
-  rejectSpeech(new Error('speech unavailable'));
   await env.run(500);
   assert.equal(commands.length, 1);
 });

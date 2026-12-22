@@ -2,6 +2,26 @@
 from pathlib import Path
 
 
+def _cv_model_path(path: Path) -> Path:
+    """OpenCV 在 Windows 上读不了含中文的路径；必要时复制到纯 ASCII 临时目录再加载。"""
+    try:
+        str(path).encode("ascii")
+        return path
+    except UnicodeEncodeError:
+        pass
+    import shutil
+    import tempfile
+    cache = Path(tempfile.gettempdir()) / "robot_face_models"
+    cache.mkdir(parents=True, exist_ok=True)
+    dst = cache / path.name
+    try:
+        if (not dst.is_file()) or dst.stat().st_size != path.stat().st_size:
+            shutil.copy2(path, dst)
+    except OSError:
+        pass
+    return dst
+
+
 def detect_smile(raw, model_dir):
     import cv2
     import numpy as np
@@ -13,7 +33,7 @@ def detect_smile(raw, model_dir):
     width, height = frame.shape[1], frame.shape[0]
     try:
         face_model = cv2.FaceDetectorYN.create(
-            str(Path(model_dir) / "face_detection_yunet_2023mar.onnx"), "", (width, height), 0.85
+            str(_cv_model_path(Path(model_dir) / "face_detection_yunet_2023mar.onnx")), "", (width, height), 0.85
         )
         smile_model = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_smile.xml"))
         if smile_model.empty():
