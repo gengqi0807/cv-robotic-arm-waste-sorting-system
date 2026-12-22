@@ -311,6 +311,35 @@ def register_web_access(app, open_connection, bridge_snapshot, require_same_orig
     @app.post("/api/auth/logout")
     def logout():
         same_origin()
+        # 退出登录 = 结束任务 + 回到人脸观察位（“没人登录”的状态）。
+        # 等同「停止当前动作 · 结束任务」按钮：下一条 finish + return_to_initial
+        # （板子 accept_command 对 finish 永远放行，不依赖会话），再清掉本地会话。
+        try:
+            bridge = app.extensions.get("robot_bridge")
+            lock = app.extensions.get("robot_bridge_lock")
+            if bridge is not None and lock is not None:
+                with lock:
+                    if (bridge.get("task_state") in ("running", "paused")
+                            and bridge.get("pending_reset_seq") is None):
+                        bridge["last_command_seq"] += 1
+                        seq = bridge["last_command_seq"]
+                        queued = {
+                            "seq": seq,
+                            "command": "finish",
+                            "task_id": bridge.get("task_id"),
+                            "task_mode": "continuous",
+                            "created_at_ms": now_ms(),
+                            "return_to_initial": True,
+                        }
+                        # 未轮询到的旧命令作废（和 /api/tasks/control 的 reset 分支一致）
+                        bridge["commands"] = [queued]
+                        bridge["pending_reset_seq"] = seq
+                        bridge["updated_at_ms"] = queued["created_at_ms"]
+                        bridge["message"] = "退出登录：结束任务并回初始观察位。"
+                        print("[退出登录] 已下发 finish + 回初始位", flush=True)
+        except Exception:
+            app.logger.exception("退出登录时下发回初始位命令失败")
+
         identifier = session_id()
         if identifier:
             with closing(open_connection()) as connection, connection.cursor() as cursor:
