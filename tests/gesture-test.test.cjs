@@ -5,11 +5,11 @@ const vm = require('node:vm');
 const path = require('node:path');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-async function setup(fetch) {
+async function setup(fetch, canControlDevice = false) {
   const ids = ['gesture-camera','gesture-camera-placeholder','gesture-camera-start',
     'gesture-camera-stop','gesture-camera-state','gesture-test-error','gesture-result-name',
     'gesture-result-confidence','gesture-result-intent','gesture-landmarks',
-    'gesture-control-enable','gesture-selected-feature','gesture-control-message',
+    'gesture-selected-feature','gesture-control-message',
     'gesture-expression-panel','gesture-expression-status'];
   const elements = Object.fromEntries(ids.map(id => [id, {disabled:false, hidden:false,
     textContent:'', handlers:{}, addEventListener(name, fn) {this.handlers[name]=fn;}}]));
@@ -20,7 +20,8 @@ async function setup(fetch) {
   const timers = new Map(); let timerId=0; let stopped=0; let cameraCalls=0;
   const track={stop(){stopped++;},addEventListener(){}};
   const window={addEventListener(){}};
-  const document={hidden:false, getElementById:id=>elements[id],addEventListener(){},
+  const document={hidden:false, body:{dataset:{deviceControl:String(canControlDevice)}},
+    getElementById:id=>elements[id],addEventListener(){},
     createElement:()=>({getContext:()=>({drawImage(){}}),toBlob:fn=>fn({size:20})})};
   const context = vm.createContext({
     document, window, AbortController,
@@ -38,7 +39,7 @@ const result=(gesture,intent)=>({ok:true,json:async()=>({gesture,intent,gesture_
   confidence:.94,hands:1,inference_ms:10,actions_bound:false})});
 
 test('stable gestures display intents; changing pose clears stale intent and never calls task API',async()=>{
-  const calls=[];const outputs=[result('fist','start'),result('fist','start'),result('palm','stop')];
+  const calls=[];const outputs=[result('fist','start'),result('fist','start'),result('palm','stop'),result('palm','stop')];
   const env=await setup(async(url)=>{calls.push(url);return outputs.shift();});
   assert.equal(env.cameraCalls(),1);
   assert.equal(env.elements['gesture-result-intent'].textContent,'—');
@@ -46,23 +47,38 @@ test('stable gestures display intents; changing pose clears stale intent and nev
   assert.equal(env.elements['gesture-result-intent'].textContent,'启动（测试映射）');
   await env.run(500);
   assert.equal(env.elements['gesture-result-intent'].textContent,'—');
+  await env.run(500);
+  assert.equal(env.elements['gesture-result-intent'].textContent,'停止');
   assert.ok(calls.every(url=>url==='/api/gesture/recognize'));
+});
+
+test('authorized page starts sorting after a stable fist without an enable switch', async () => {
+  const commands = [];
+  const env = await setup(async (url, options) => {
+    if (url === '/api/gesture/recognize') return result('fist', 'start');
+    if (url === '/api/tasks/state') {
+      return {ok: true, json: async () => ({device_online: true, task_state: 'idle', robot_state: 'idle'})};
+    }
+    assert.equal(url, '/api/tasks/control');
+    commands.push(JSON.parse(options.body));
+    return {ok: true, json: async () => ({accepted: true})};
+  }, true);
+  assert.equal(commands.length, 0);
+  await env.run(500);
+  await env.run(500);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].command, 'start');
+  assert.equal(commands[0].task_mode, 'continuous');
 });
 
 test('stable palm sends a valid finish without waiting for speech and triggers once', async () => {
   const commands = [];
-  let rejectSpeech;
-  const speechStop = new Promise((_, reject) => { rejectSpeech = reject; });
   const env = await setup(async (url, options) => {
     if (url === '/api/gesture/recognize') return result('palm', 'stop');
-    if (url === '/api/speech/stop') return speechStop;
     assert.equal(url, '/api/tasks/control');
     commands.push(JSON.parse(options.body));
     return {ok: true, json: async () => ({accepted: true})};
-  });
-  const enable = env.elements['gesture-control-enable'];
-  enable.checked = true;
-  enable.handlers.change();
+  }, true);
   await env.run(500);
   assert.equal(commands.length, 1);
   assert.equal(commands[0].command, 'finish');
@@ -70,7 +86,6 @@ test('stable palm sends a valid finish without waiting for speech and triggers o
   assert.equal(commands[0].return_to_initial, true);
   assert.ok(commands[0].request_id);
   assert.match(env.elements['gesture-control-message'].textContent, /已发送停止请求/);
-  rejectSpeech(new Error('speech unavailable'));
   await env.run(500);
   assert.equal(commands.length, 1);
 });
@@ -105,10 +120,7 @@ test('expression reuses the gesture JPEG and triggers once even with a fist in v
     assert.equal(options.body, latestGestureFrame);
     expressionCalls++;
     return {ok: true, json: async () => ({triggered: true, action_id: 'smile_nod', command_seq: 42, landmarks})};
-  });
-  const enable = env.elements['gesture-control-enable'];
-  enable.checked = true;
-  enable.handlers.change();
+  }, true);
   for (let frame = 1; frame < 6; frame++) await env.run(500);
   assert.equal(env.cameraCalls(), 1);
   assert.equal(expressionCalls, 1);

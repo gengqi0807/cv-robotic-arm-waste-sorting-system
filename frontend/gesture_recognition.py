@@ -12,6 +12,26 @@ LABELS_ZH = {'thumb_up': '拇指向上', 'fist': '握拳', 'palm': '五指张开
              'ok': 'OK', 'nine': '数字9（按原模型标签）'}
 
 
+def _ascii_model_path(path: Path) -> Path:
+    """mediapipe 在 Windows 上读不了含中文的路径；必要时复制到纯 ASCII 临时目录再加载。"""
+    try:
+        str(path).encode('ascii')
+        return path
+    except UnicodeEncodeError:
+        pass
+    import shutil
+    import tempfile
+    cache = Path(tempfile.gettempdir()) / 'robot_gesture_models'
+    cache.mkdir(parents=True, exist_ok=True)
+    dst = cache / path.name
+    try:
+        if (not dst.is_file()) or dst.stat().st_size != path.stat().st_size:
+            shutil.copy2(path, dst)
+    except OSError:
+        pass
+    return dst
+
+
 def normalize_landmarks(points):
     """Match car project's hand_utils: wrist origin, wrist-to-middle-MCP scale.
 
@@ -51,7 +71,7 @@ class StaticGestureRecognizer:
         if list(self.model.classes_) != list(range(len(self.labels))):
             raise ValueError('手势模型类别索引不匹配。')
         self.detector = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-            base_options=python.BaseOptions(model_asset_path=str(directory / 'hand_landmarker.task')),
+            base_options=python.BaseOptions(model_asset_path=str(_ascii_model_path(directory / 'hand_landmarker.task'))),
             running_mode=vision.RunningMode.IMAGE, num_hands=2,
             min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5))
 

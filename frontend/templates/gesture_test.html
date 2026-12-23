@@ -8,16 +8,18 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
   <script src="{{ url_for('static', filename='js/speech.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-test.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/gesture-features.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/gesture-teach.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/gesture-control.js') }}"></script>
 </head>
-<body data-page="gesture-test" data-device-control="{{ 'true' if g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only else 'false' }}">
+{% set can_control_device = g.web_user and g.web_user.role in ('operator','manager','maintainer') and not g.web_context.local_only %}
+<body data-page="gesture-test" data-device-control="{{ 'true' if can_control_device else 'false' }}">
   <div class="app-shell">
     {% set sidebar_label = "手势测试" %}
     {% include "_sidebar.html" %}
     <main class="main-content">
       <header class="page-header">
         <div><p class="eyebrow">视觉交互 / 本机摄像头</p><h1>静态手势测试</h1></div>
-        <span class="source-badge">默认测试 · 可手动启用设备控制</span>
       </header>
       <div class="gesture-test-grid">
         <section class="gesture-camera-card" aria-labelledby="gesture-camera-title">
@@ -41,13 +43,11 @@
             <span id="gesture-result-confidence" class="muted">—</span>
             <span class="gesture-result-label">配置映射</span>
             <strong id="gesture-result-intent">—</strong>
-            <span id="gesture-result-safety" class="gesture-safety-note">设备控制默认关闭，需正式登录并手动启用。</span>
             <strong id="gesture-selected-feature">连续分拣</strong>
-            <label><input id="gesture-control-enable" type="checkbox" {% if not g.web_user or g.web_user.role not in ('operator','manager','maintainer') or g.web_context.local_only %}disabled{% endif %}>启用真实设备控制</label>
-            <span id="gesture-control-message" role="status">拇指切换功能 → 握拳启动；张掌停止。</span>
+            <span id="gesture-control-message" role="status">{{ '拇指切换功能 → 握拳启动，张掌停止。' if can_control_device else '当前仅显示手势识别结果。请使用正式设备账号登录以控制机械臂。' }}</span>
             <div id="gesture-expression-panel" hidden>
               <p id="gesture-expression-status" role="status"></p>
-              {% if g.web_user and g.web_user.role == 'operator' and not g.web_context.local_only %}
+              {% if g.web_user and not g.web_context.local_only %}
                 <a href="{{ url_for('expression_page') }}">设置表情互动授权与动作</a>
               {% endif %}
             </div>
@@ -58,15 +58,51 @@
             <div><span>🖐 五指张开</span><strong>停止</strong></div>
             <div><span>✊ 握拳</span><strong>启动</strong></div>
           </div>
-          <p class="muted gesture-model-note">保持单手稳定；同一手势持续保持只触发一次。握拳启动当前功能，张掌停止。手势不能代替实体急停，本机测试登录不能控制设备。</p>
+          <p class="muted gesture-model-note">保持单手稳定。同一手势持续保持只触发一次。需要紧急停机时，请使用实体急停。</p>
         </section>
       </div>
       <section class="gesture-result-card" style="padding:20px;margin-top:16px">
         <h2>语音识别 · 机械臂声卡</h2>
-        <p>点击或通过手势选择语音识别后握拳，录音5秒并显示识别文字。文字不会自动执行动作。</p>
+        <p>点击「开始语音识别」录音5秒，识别到动作后自动执行，并显示执行结果。</p>
         <button id="speech-start" type="button" class="button button-primary">开始语音识别</button>
         <button id="speech-stop" type="button" class="button button-outline">停止录音</button>
         <p id="speech-result" role="status">等待开始</p>
+      </section>
+      <section class="gesture-result-card" style="padding:20px;margin-top:16px" aria-labelledby="feature-actions-title">
+        <div class="section-heading"><div><h2 id="feature-actions-title">已实现功能 · 一键演示</h2><p class="muted">点击按钮直接下发对应动作（和「课程任务演示」相同的动作）。</p></div></div>
+        <div class="action-grid" id="feature-actions">
+          <button class="action-card feature-action" data-action="read_servo" type="button" disabled><strong>读取舵机位置</strong><span>读 6 个舵机的角度</span></button>
+          <button class="action-card feature-action" data-action="buzzer" type="button" disabled><strong>蜂鸣器</strong><span>响一声，验证扩展板通信</span></button>
+          <button class="action-card feature-action" data-action="rgb" type="button" disabled><strong>RGB 灯</strong><span>依次亮红、绿、蓝</span></button>
+          <button class="action-card feature-action" data-action="wave" type="button" disabled><strong>上下左右摆动</strong><span>四个方向各摆一次</span></button>
+          <button class="action-card feature-action" data-action="dance" type="button" disabled><strong>跳舞</strong><span>执行预设动作序列</span></button>
+          <button class="action-card feature-action" data-action="grab_once" type="button" disabled><strong>夹一块积木</strong><span>回到识别位后抓取一次</span></button>
+          <button class="action-card feature-action" data-action="stack" type="button" disabled><strong>叠罗汉</strong><span>将四块积木叠成四层</span></button>
+          <button class="action-card feature-action" data-action="carry" type="button" disabled><strong>积木搬运工</strong><span>将积木搬回四周原位</span></button>
+          <button class="action-card feature-action" data-action="recover" type="button" disabled><strong>恢复 · 回人脸观察位</strong><span>提示“尚未确认到达人脸观察位”时点这里</span></button>
+        </div>
+        <p class="error-message" id="feature-error" role="alert" hidden></p>
+        <pre class="action-log" id="feature-log" aria-live="polite" hidden></pre>
+        <div class="gesture-camera-actions" style="margin-top:8px">
+          <button id="feature-stop" type="button" class="button button-primary" disabled>停止当前动作 · 结束任务</button>
+          <button id="feature-cancel" type="button" class="button button-outline">停止等待</button>
+        </div>
+      </section>
+
+      <section class="gesture-result-card" style="padding:20px;margin-top:16px" id="teach-panel" aria-labelledby="teach-title">
+        <div class="section-heading"><div><h2 id="teach-title">学习模式 · 角度示教</h2><p class="muted">进入学习模式 → 手掰到目标位置 → 退出学习模式（恢复扭矩）→ 读取当前角度 → 记录为第 N 组。学习模式下舵机不返回角度，要先退出再读。</p></div></div>
+        <div class="gesture-camera-actions">
+          <button id="teach-enter" type="button" class="button button-primary">进入学习模式</button>
+          <button id="teach-exit" type="button" class="button button-outline">退出学习模式（恢复扭矩）</button>
+          <button id="teach-read" type="button" class="button button-outline">读取当前角度</button>
+          <button id="teach-save" type="button" class="button button-primary">记录为第 <span id="teach-next-no">1</span> 组</button>
+        </div>
+        <p id="teach-current"><strong>当前角度：</strong>未读取</p>
+        <p class="error-message" id="teach-error" role="alert" hidden></p>
+        <p class="muted" id="teach-status" role="status"></p>
+        <p class="muted" id="teach-raw" style="font-size:12px"></p>
+        <div id="teach-groups" aria-live="polite"></div>
+        <button id="teach-clear" type="button" class="button button-outline" style="margin-top:8px">清空全部记录</button>
       </section>
     </main>
   </div>

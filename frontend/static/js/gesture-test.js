@@ -38,7 +38,7 @@
   const name = document.getElementById('gesture-result-name');
   const confidence = document.getElementById('gesture-result-confidence');
   const intent = document.getElementById('gesture-result-intent');
-  const enable = document.getElementById('gesture-control-enable');
+  const canControlDevice = document.body.dataset.deviceControl === 'true';
   const expressionPanel = document.getElementById('gesture-expression-panel');
   const expressionStatus = document.getElementById('gesture-expression-status');
   let expressionActive = false;
@@ -119,8 +119,6 @@
       stopRequestPending = true;
       try {
         const stoppingTask = sendTaskCommand('finish', taskMode);
-        fetch('/api/speech/stop', {method: 'POST'}).catch(() => {});
-        window.RobotSpeech?.stop();
         const response = await stoppingTask;
         const result = await response.json();
         if (!response.ok || !result.accepted) {
@@ -148,7 +146,6 @@
       expressionStatus.textContent = '请面向电脑摄像头微笑。';
       return '表情互动已开启，张掌可关闭。';
     }
-    if(index===4){ await window.RobotSpeech.start(); return; }
     const sent = index < 2 ? await sendTaskCommand('start', taskMode) : await fetch('/api/tasks/action', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
@@ -166,19 +163,10 @@
     }
     document.getElementById('gesture-selected-feature').textContent = feature;
     document.getElementById('gesture-control-message').textContent = message;
-  }) : null;
-  enable?.addEventListener('change', () => {
-    gestureControl.reset();
-    gestureControl.enabled = enable.checked && !enable.disabled;
-    if (!gestureControl.enabled) {
-      stopExpression();
-      clearSmileLandmarks();
-    }
-    document.getElementById('gesture-control-message').textContent = gestureControl.enabled ? '控制已启用，握拳启动，张掌停止。' : '设备控制已关闭。';
-  });
+  }, canControlDevice) : null;
   const mapping = {
     previous_feature: '上一功能', next_feature: '下一功能',
-    stop: '停止', start: '启动（测试映射）',
+    stop: '停止', start: canControlDevice ? '启动' : '启动（测试映射）',
   };
   let stream;
   let active = false;
